@@ -23,6 +23,7 @@ from eqpred.eval.earth_state import load_earth_state, run_earth_state
 from eqpred.eval.circus import load_circus, run_circus
 from eqpred.eval.leftover import load_leftover, run_leftover
 from eqpred.ui.data import _trim_hunt, day_view, feature_series, globe_view, map_quakes, query_ledger, snapshot
+from eqpred.ui.sources import build_sources_inventory
 
 STATIC = Path(__file__).resolve().parent / "static"
 _TRAINERS = {
@@ -83,6 +84,8 @@ class LabHandler(SimpleHTTPRequestHandler):
             )
         if path == "/api/snapshot":
             return self._json(snapshot())
+        if path == "/api/sources":
+            return self._json(build_sources_inventory())
         if path == "/api/hunt":
             if (query.get("sequence") or "") in {"1", "true", "yes"}:
                 return self._json(_trim_hunt(load_hunt_sequence(), keep_catalog=True))
@@ -260,7 +263,10 @@ class LabHandler(SimpleHTTPRequestHandler):
     def _read_json_body(self) -> dict:
         length = int(self.headers.get("Content-Length") or 0)
         raw = self.rfile.read(length) if length else b"{}"
-        body = json.loads(raw.decode("utf-8") or "{}")
+        try:
+            body = json.loads(raw.decode("utf-8") or "{}")
+        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+            raise ValueError("Request body must be valid UTF-8 JSON.") from exc
         if not isinstance(body, dict):
             raise ValueError("Expected a JSON object.")
         return body

@@ -4,7 +4,8 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>This week’s forecast — Earthquake prediction lab</title>
-  <link rel="stylesheet" href="/style.css?v=earth-v11" />
+  <link rel="stylesheet" href="/style.css?v=earth-v12" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%2307090d'/%3E%3Ccircle cx='8' cy='8' r='5' fill='%23e8a04a'/%3E%3C/svg%3E" />
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
@@ -58,7 +59,7 @@
             <div id="week-global"></div>
             <div id="week-boxes"></div>
           </div>
-          <p class="legend-line">These are the latest working cards. The big number is a chance. 20 in 100 means about 20 times in 100 mornings like this. The line under a short card, such as 2×, says how that compares with the usual rate. Older calls stay on <a href="#saved">Saved calls</a> and get a result when their window closes. <a href="#how">How it works</a> explains the whole lab.</p>
+          <p class="legend-line">These are the latest working cards. The big number is the model’s estimate of a chance, not a proven frequency. 20 in 100 is an estimate — the Results tab checks how well these numbers have tracked reality so far. The line under a short card, such as 2×, says how that compares with the usual rate. Older calls stay on <a href="#saved">Saved calls</a> and get a result when their window closes. <a href="#how">How it works</a> explains the whole lab.</p>
           <div id="watch-strip" class="watch-strip"></div>
           <div id="week-sidecars"></div>
           <p class="hint" id="week-empty" hidden>No this-week number yet.</p>
@@ -68,8 +69,8 @@
       <details class="fold">
         <summary>What these numbers mean</summary>
         <p>A card is a chance that a <strong>first large earthquake</strong> happens in that place, in that window. First means we do not count aftershocks of a quake that already counted.</p>
-        <p><strong>26 in 100</strong> means we would expect about 26 of those quakes in 100 mornings like this one. <strong>2.5× the usual rate</strong> means this morning is two and a half times the ordinary chance for that place. Half means the card has been pulled down as far as it is allowed to go.</p>
-        <p>The usual rate is the last five years, and only windows that have already finished. Today’s quake cannot change today’s card. This page shows the latest working cards. Every call that has already been written stays on <a href="#saved">Saved calls</a>. We do not change a saved call after we see what happened. This is research, not a public warning. The full picture is on <a href="#how">How it works</a>.</p>
+        <p><strong>26 in 100</strong> is the model’s estimate, not a measured or proven frequency. The Results tab shows how often numbers like this have actually been followed by the quake. <strong>2.5× the usual rate</strong> means this morning sits two and a half times the ordinary chance for that place. Half means the card has been pulled down as far as it is allowed to go.</p>
+        <p>The usual rate is the rate from the last five years, counting only windows that have already finished. Today’s quake cannot change today’s card. This page shows the latest working cards. Every call that has already been written stays on <a href="#saved">Saved calls</a>. We do not change a saved call after we see what happened. This is research, not a public warning. The full picture is on <a href="#how">How it works</a>.</p>
       </details>
 
       <article class="card" id="day-card">
@@ -117,7 +118,7 @@
           <span class="flow-num">2</span>
           <div>
             <h3>Start from the usual rate</h3>
-            <p>Before any signal, the chance is how often that quake followed a morning in the last five years. Only windows that have already finished can move that rate, so a quake today cannot raise today’s card.</p>
+            <p>Before any signal, the starting point is how often that quake followed a morning in the last five years — the “usual rate”. Only windows that have already finished can move that rate, so a quake today cannot raise today’s card.</p>
           </div>
         </li>
         <li>
@@ -131,7 +132,7 @@
           <span class="flow-num">4</span>
           <div>
             <h3>The 30-day card stays locked</h3>
-            <p>The main screen shows the latest working cards. Every call already written stays on Saved calls, including the 21 September 2026 exam. A later fit writes a new call for a new morning. It does not rewrite a call that is already on file. Years from 2019 on are the exam. Those 30-day windows close around 21 October 2026.</p>
+            <p>The main screen shows the latest working cards. Every call already written stays on Saved calls, including the locked 30-day exam cards written each morning. A later fit writes a new call for a new morning. It does not rewrite a call that is already on file. Only cards written on time, from the start of the prospective run, count as genuine forecasts. Years from 2019 on have been explored repeatedly while building the model, so they are later-year checks — not an untouched exam.</p>
           </div>
         </li>
         <li>
@@ -174,15 +175,15 @@
       <div class="how-grid">
         <article class="card">
           <h3>26 in 100</h3>
-          <p>In 100 mornings like this, we would expect the quake about 26 times.</p>
+          <p>The model’s estimate of the chance. It is not a measured or proven frequency. The Results tab checks how often numbers like this have actually been followed by the quake.</p>
         </article>
         <article class="card">
           <h3>2.5× the usual rate</h3>
-          <p>The extra readings on the 3-day card can add up to one and a half times the usual rate on top of the shared model, or take away as much as half.</p>
+          <p>The ceiling on the 3-day card. Its extra readings can add up to one and a half times the usual rate on top of the shared model, so the total tops out at about two and a half times.</p>
         </article>
         <article class="card">
           <h3>0.5× the usual rate</h3>
-          <p>The most those extra readings can subtract is half the usual rate. The shared model underneath can still sit lower or higher than that.</p>
+          <p>The floor on the 3-day card. Its extra readings can take away at most half the usual rate, so the total floors at about half. The shared model underneath can still sit lower or higher than that.</p>
         </article>
       </div>
 
@@ -225,6 +226,28 @@
         <li><a href="#aftershock">Aftershocks</a> is the other question.</li>
         <li><a href="#lab">Workshop</a> holds the scans and health checks. Nothing there replaces the locked card unless Results already showed it beat the usual rate.</li>
       </ul>
+
+      <h3 class="how-label">How the numbers are scored</h3>
+      <div id="how-scoring" class="how-inventory" aria-live="polite">
+        <p class="hint">Loading the scoring summary…</p>
+      </div>
+
+      <h3 class="how-label">How the signals are grouped</h3>
+      <p class="hint">The lab turns feeds into thousands of columns (lags, differences, rolling summaries, model outputs). The scan groups those columns into a small set of families. A family is a set of columns, not a single sensor, and several are calculated rather than measured.</p>
+      <div id="how-groups" class="how-inventory" aria-live="polite">
+        <p class="hint">Loading the signal groups…</p>
+      </div>
+
+      <h3 class="how-label">Every data source</h3>
+      <p class="hint">Each feed the lab can pull, in plain English, with whether it is currently fresh, stale, ended, or not yet available. A source is not the same as a signal: one feed can become many columns, and a column may be a calculation rather than a sensor reading.</p>
+      <div class="how-search">
+        <label for="how-source-filter">Filter sources</label>
+        <input id="how-source-filter" type="search" placeholder="e.g. solar, GNSS, GeoNet, radon" autocomplete="off" />
+        <span class="how-legend" id="how-source-count"></span>
+      </div>
+      <div id="how-sources" class="how-inventory" aria-live="polite">
+        <p class="hint">Loading the source list…</p>
+      </div>
     </section>
 
     <section id="scoreboard" class="panel" role="tabpanel">
@@ -806,6 +829,6 @@
 
   <script src="https://unpkg.com/globe.gl@2.41.4/dist/globe.gl.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
-  <script src="/app.js?v=earth-v51"></script>
+  <script src="/app.js?v=earth-v53"></script>
 </body>
 </html>

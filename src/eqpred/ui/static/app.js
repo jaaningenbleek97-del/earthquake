@@ -27,6 +27,7 @@ const state = {
   selectedDay: "",
   selectedBox: "",
   freshMode: "all",
+  sourcesInv: null,
 };
 
 function formatDriver(item) {
@@ -52,14 +53,14 @@ function emptyRow(cols, text) {
 
 function promoteLine(p) {
   if (freshMode() === "lastweek") {
-    return "These cards use only the last 7 days of sensors to call the next 30 days. They stay research-only unless Results show they beat a typical year.";
+    return "These cards use only the last 7 days of sensors to call the next 30 days. They stay research-only unless Results show they beat the usual rate.";
   }
   const held = state.globeData?.copy?.held ?? freshWeekHeld();
   if (held) {
-    return "The published chance is our official call. It has not beaten a typical year on later mornings yet, so that typical rate sits beside each number.";
+    return "The published chance is our official call. It has not beaten the usual rate on later mornings yet, so the usual rate sits beside each number.";
   }
   if (p?.pass) {
-    return "Later years preferred the model over a typical year. The published chance is still the official call.";
+    return "Later years preferred the model over the usual rate. The published chance is still the official call.";
   }
   return "The published chance is our official call for a first large quake. The aftershock model is a second opinion only.";
 }
@@ -131,7 +132,7 @@ function chanceKind(card) {
   if (!last && card?.live) return "latest working card · next 30 days";
   const prefix = last ? "last 7 days of sensors" : "published chance";
   const state = inferredWeekState(card);
-  if (state === "beat") return `${prefix} · moved and beat a typical year`;
+  if (state === "beat") return `${prefix} · moved and beat the usual rate`;
   if (state === "moved") return `${prefix} · moved, has not beaten the rate yet`;
   if (state === "rate" || card?.held_to_climatology) return `${prefix} · did not leave the rate`;
   return last ? "last 7 days of sensors · next 30 days" : "published chance · next 30 days";
@@ -453,13 +454,13 @@ function renderHunt(hunt, prefix = "hunt") {
     const honestFamilies = $("hunt-honest-families");
     if (honestSummary) {
       if (!honest) {
-        honestSummary.innerHTML = "<p class=\"empty\">No leftover-after-typical-year hunt on disk yet.</p>";
+        honestSummary.innerHTML = "<p class=\"empty\">No leftover-after-usual-rate hunt on disk yet.</p>";
       } else {
         honestSummary.innerHTML = `<div class="watch-list">
           <div class="watch-row"><span class="src">sources kept</span><span class="lag">${honest.n_knobs ?? "—"} columns · ${honest.n_families ?? 0} families</span></div>
           <div class="watch-row"><span class="src">leftover tests</span><span class="lag">${honest.n_tests ?? "—"}</span></div>
           <div class="watch-row"><span class="src">held on later train years</span><span class="pill ${(honest.n_confirmed || 0) ? "fresh" : "open"}">${honest.n_confirmed ?? 0}</span></div>
-          <div class="watch-row"><span class="src">beat a typical year</span><span class="pill ${(honest.n_beats_climate || 0) ? "fresh" : "open"}">${honest.n_beats_climate ?? 0}</span></div>
+          <div class="watch-row"><span class="src">beat the usual rate</span><span class="pill ${(honest.n_beats_climate || 0) ? "fresh" : "open"}">${honest.n_beats_climate ?? 0}</span></div>
           <div class="watch-row"><span class="src">grouped by family</span><span class="lag">${honest.n_confirmed_family ?? 0}</span></div>
           <div class="watch-row"><span class="src">quiet mornings</span><span class="lag">${honest.n_confirmed_quiet ?? 0}</span></div>
           <div class="watch-row"><span class="src">Earth-wide M8</span><span class="lag">${honest.n_confirmed_m8 ?? 0}</span></div>
@@ -946,7 +947,7 @@ function renderBrain(brain) {
     ["signals", brain.n_features],
     ["later lift", lift == null ? "—" : `${(lift * 100).toFixed(1)} pt`],
     ["first-shock error", brain.locked_brier == null ? "—" : num(brain.locked_brier, 4)],
-    ["typical-year error", brain.locked_climate_brier == null ? "—" : num(brain.locked_climate_brier, 4)],
+    ["usual-rate error", brain.locked_climate_brier == null ? "—" : num(brain.locked_climate_brier, 4)],
     ["aftershock-model error", brain.locked_etas_brier == null ? "—" : num(brain.locked_etas_brier, 4)],
     ["walk-forward lift", wf.mean_lift == null ? "—" : `${(wf.mean_lift * 100).toFixed(1)} pt`],
     ["journal", `${brain.journal_runs ?? 0} runs`],
@@ -1091,7 +1092,7 @@ function renderStatusBar(snap) {
   const watchOk = Boolean(snap.watchdog?.ok);
   const held = !snap.promote?.pass;
   el.innerHTML = `
-    <span class="chip ${held ? "hold" : "ok"}"><strong>${held ? "Typical year still wins" : "Model beat a typical year"}</strong></span>
+    <span class="chip ${held ? "hold" : "ok"}"><strong>${held ? "Usual rate still wins" : "Model beat the usual rate"}</strong></span>
     <span class="chip ${watchOk ? "ok" : "warn"}"><strong>${watchOk ? "Feeds are fresh" : "Feeds too old to publish"}</strong></span>
     <span class="chip"><strong>${scored}</strong> finished windows · ${open} waiting</span>
   `;
@@ -1259,7 +1260,7 @@ function typicalCompare(view) {
   const held = Boolean(view?.held);
   const typical = view?.climate || "—";
   return `<div class="compare">
-    <div><div class="k">Typical year</div><div class="v ${held ? "lose" : "beat"}">${typical}</div></div>
+    <div><div class="k">Usual rate</div><div class="v ${held ? "lose" : "beat"}">${typical}</div></div>
     <div><div class="k">Outcome</div><div class="v">${held ? "sensors did not beat this" : "sensors moved the number"}</div></div>
   </div>`;
 }
@@ -1280,7 +1281,7 @@ function callCardHtml(card, { boxId, title, place, extra } = {}) {
     ${!anti && view.neighborhood ? `<p class="etas">${view.neighborhood}</p>` : ""}
     ${anti ? "" : typicalCompare(view)}
     <p class="etas"><span class="pill ${cls}">${outcome}</span></p>
-    ${why && !anti ? `<p class="why">Uses ${why}.</p>` : ""}
+    ${why && !anti ? `<details class="why"><summary>Technical model details</summary><p>These labels are model diagnostics, not measured causes or contributions to this particular estimate.</p><p>${why}.</p></details>` : ""}
     ${extra || ""}
   </article>`;
 }
@@ -1326,7 +1327,7 @@ function shortCardBlock(data, horizon) {
   const cards = rows.map((w) => `<article class="call-card${w.region === "global" ? " global" : ""}">
       <p class="where">Next ${horizon} days · ${w.label} M≥${w.magnitude_min}</p>
       <div class="chance">${w.chance_plain || "—"}<small>${rateTimes(w) || (horizon === 3 ? "every reading can move this" : "beside the 30-day card")}</small></div>
-      <p class="etas">Typical year: ${w.climatology_chance_plain || "—"}</p>
+      <p class="etas">Usual rate: ${w.climatology_chance_plain || "—"}</p>
       ${horizon === 3 && w.base_chance_plain ? `<p class="etas">Shared model: ${w.base_chance_plain}. Readings then add on top.</p>` : ""}
       ${horizon === 3 && w.group_plain ? `<p class="etas">${w.group_plain}</p>` : ""}
       ${horizon === 3 && w.agreement_plain ? `<p class="etas">${w.agreement_plain}</p>` : ""}
@@ -1400,7 +1401,7 @@ function sidecarWeekHtml(data) {
       cards.push(`<article class="call-card">
       <p class="where">Next 7 days · ${w.label} M≥${w.magnitude_min}</p>
       <div class="chance">${w.chance_plain || "—"}<small>beside the 30-day card</small></div>
-      <p class="etas">Typical year: ${w.climatology_chance_plain || "—"}</p>
+      <p class="etas">Usual rate: ${w.climatology_chance_plain || "—"}</p>
       <p class="etas">${w.beats_climatology ? "Beat the five-year rate on later mornings." : "Has not beaten the five-year rate on later mornings."}</p>
     </article>`);
     }
@@ -1410,18 +1411,18 @@ function sidecarWeekHtml(data) {
     const beat = m8?.regions?.[0]?.beats_climatology;
     cards.push(`<article class="call-card">
       <p class="where">Earth-wide M8 · research only</p>
-      <div class="chance">${m8w.fresh_raw_chance_plain || m8w.chance_plain || chance(m8w.p)}<small>${beat ? "beats a typical year on later mornings" : "has not beaten a typical year yet"}</small></div>
+      <div class="chance">${m8w.fresh_raw_chance_plain || m8w.chance_plain || chance(m8w.p)}<small>${beat ? "beats the usual rate on later mornings" : "has not beaten the usual rate yet"}</small></div>
       <p class="sentence">${m8w.sentence || "A scored Earth-wide M8 call. It does not replace the published M7 number."}</p>
-      <p class="etas">Typical year: ${m8w.climatology_chance_plain || "—"} · not the published number</p>
+      <p class="etas">Usual rate: ${m8w.climatology_chance_plain || "—"} · not the published number</p>
     </article>`);
   }
   for (const r of (quiet?.regions || []).filter((row) => row.beats_climatology)) {
     const tw = r.this_week || {};
     cards.push(`<article class="call-card">
       <p class="where">Quiet-start · ${r.label} M≥${r.magnitude_min} · research only</p>
-      <div class="chance">${tw.fresh_raw_chance_plain || tw.chance_plain || chance(tw.p)}<small>quiet mornings beat a typical year on later years</small></div>
+      <div class="chance">${tw.fresh_raw_chance_plain || tw.chance_plain || chance(tw.p)}<small>quiet mornings beat the usual rate on later years</small></div>
       <p class="sentence">${tw.sentence || ""}</p>
-      <p class="etas">Typical year: ${tw.climatology_chance_plain || "—"} · not the published number</p>
+      <p class="etas">Usual rate: ${tw.climatology_chance_plain || "—"} · not the published number</p>
     </article>`);
   }
   if (shrunk?.week?.length) {
@@ -1429,7 +1430,7 @@ function sidecarWeekHtml(data) {
     const bits = (shrunk.week || []).map((w) => `${w.label} ${w.fresh_raw_chance_plain || w.chance_plain || "—"}`).join(" · ");
     cards.push(`<article class="call-card">
       <p class="where">Shrunk model · research only</p>
-      <div class="chance">${n} / ${(shrunk.week || []).length}<small>boxes beating a typical year · at most ${shrunk.cap || 32} columns</small></div>
+      <div class="chance">${n} / ${(shrunk.week || []).length}<small>boxes beating the usual rate · at most ${shrunk.cap || 32} columns</small></div>
       <p class="sentence">${shrunk.note || "A smaller sibling of the published model. It does not write the official number."}</p>
       <p class="etas">${bits}</p>
     </article>`);
@@ -1439,7 +1440,7 @@ function sidecarWeekHtml(data) {
     const bits = (lockedThin.week || []).map((w) => `${w.label} ${w.fresh_raw_chance_plain || w.chance_plain || "—"}`).join(" · ");
     cards.push(`<article class="call-card">
       <p class="where">Locked thin model · research only</p>
-      <div class="chance">${n} / ${(lockedThin.week || []).length}<small>boxes beating a typical year · ${lockedThin.n_features || 0} locked knobs</small></div>
+      <div class="chance">${n} / ${(lockedThin.week || []).length}<small>boxes beating the usual rate · ${lockedThin.n_features || 0} locked knobs</small></div>
       <p class="sentence">${lockedThin.note || "Frozen short source list. It does not write the official number."}</p>
       <p class="etas">${bits}</p>
     </article>`);
@@ -1450,7 +1451,7 @@ function sidecarWeekHtml(data) {
       <p class="where">Alpine sequence · ${alpine.applied ? "mixed into the published chance" : "research only"}</p>
       <div class="chance">${alw.fresh_raw_chance_plain || alw.chance_plain || chance(alw.p)}<small>${alpine.applied ? "mixed into the Alpine published chance" : "stays off the published chance"}</small></div>
       <p class="sentence">${alpine.note || alw.sentence || ""}</p>
-      <p class="etas">Typical year: ${alw.climatology_chance_plain || "—"}</p>
+      <p class="etas">Usual rate: ${alw.climatology_chance_plain || "—"}</p>
     </article>`);
   }
   if (methodEval?.week?.length || methodEval?.regions?.length) {
@@ -1458,7 +1459,7 @@ function sidecarWeekHtml(data) {
     const bits = (methodEval.week || []).map((w) => `${w.label} ${w.fresh_raw_chance_plain || w.chance_plain || "—"}`).join(" · ");
     cards.push(`<article class="call-card">
       <p class="where">Japan / Chile method check · research only</p>
-      <div class="chance">${n} / ${(methodEval.week || methodEval.regions || []).length}<small>practice boxes beating a typical year · not live cards</small></div>
+      <div class="chance">${n} / ${(methodEval.week || methodEval.regions || []).length}<small>practice boxes beating the usual rate · not live cards</small></div>
       <p class="sentence">${methodEval.note || "These boxes test the method on daily windows. They never get a live card."}</p>
       <p class="etas">${bits || "—"}</p>
     </article>`);
@@ -1655,7 +1656,7 @@ function renderOverview(snap) {
     ["Finished windows", String(snap.n_scored ?? snap.n_cards ?? "—")],
     ["Still waiting", String(snap.n_open_windows ?? "0")],
     ["Model / aftershock error", freshVs],
-    ["Published chance", snap.promote?.pass ? "beat a typical year, still official" : "unchanged"],
+    ["Published chance", snap.promote?.pass ? "beat the usual rate, still official" : "unchanged"],
     ["This morning", snap.watchdog?.ok ? "feeds are fresh" : "too stale to publish"],
     ["Model version", snap.registry?.id ? String(snap.registry.id).slice(0, 17) : "unpinned"],
   ];
@@ -1801,7 +1802,7 @@ function foreshockAttemptCardsHtml(pack) {
   const cards = week.map((w) => {
     const raw = w.foreshock_raw_chance_plain || chance(w.foreshock_raw_p);
     const kind = w.held_to_climatology
-      ? "catalog check · still matching a typical year"
+      ? "catalog check · still matching the usual rate"
       : "catalog check this week";
     const why = (w.why || []).slice(0, 6).join(", ");
     const etas = w.etas_chance_plain ? `<p class="etas">Aftershock model: ${w.etas_chance_plain}</p>` : "";
@@ -1809,7 +1810,7 @@ function foreshockAttemptCardsHtml(pack) {
       <p class="where">Catalog precursor · ${w.label} M≥${w.magnitude_min}</p>
       <div class="chance">${raw || "—"}<small>${kind}</small></div>
       <p class="sentence">${w.sentence || ""}</p>
-      <p class="etas">Typical year: ${w.climatology_chance_plain || "—"}</p>
+      <p class="etas">Usual rate: ${w.climatology_chance_plain || "—"}</p>
       ${etas}
       ${sequenceLine(w.sequence)}
       ${why ? `<p class="why">Uses ${why}.</p>` : ""}
@@ -1838,7 +1839,7 @@ function freshAttemptCardsHtml(pack) {
       <p class="where">${last ? "Last 7 days of sensors" : "Published chance"} · ${w.label} M≥${w.magnitude_min}</p>
       <div class="chance">${issued || "—"}<small>${kind}</small></div>
       <p class="sentence">${w.sentence || ""}</p>
-      <p class="etas">Typical year: ${w.climatology_chance_plain || "—"}</p>
+      <p class="etas">Usual rate: ${w.climatology_chance_plain || "—"}</p>
       ${w.wait_plain ? `<p class="etas">${w.wait_plain}</p>` : ""}
       ${w.neighborhood_plain ? `<p class="etas">${w.neighborhood_plain}</p>` : ""}
       ${w.traffic_sentence ? `<p class="etas">${w.traffic_sentence}</p>` : ""}
@@ -1850,7 +1851,7 @@ function freshAttemptCardsHtml(pack) {
       ${why ? `<p class="why">Uses ${why}.</p>` : ""}
     </article>`;
   }).join("");
-  return `<article class="card head-card fresh-week"><h3>${last ? "This week’s last-7-day forecasts" : "This week’s published forecasts"}</h3><p class="hint">${last ? "Only the past 7 days of sensors, calling the next 30 days. " : "Next 30 days. "}The typical year sits beside each number. Not a public warning.</p><div class="grid heads fresh-attempt-grid">${cards}</div></article>`;
+  return `<article class="card head-card fresh-week"><h3>${last ? "This week’s last-7-day forecasts" : "This week’s published forecasts"}</h3><p class="hint">${last ? "Only the past 7 days of sensors, calling the next 30 days. " : "Next 30 days. "}The usual rate sits beside each number. Not a public warning.</p><div class="grid heads fresh-attempt-grid">${cards}</div></article>`;
 }
 
 function oddBoxHtml(odd) {
@@ -1877,7 +1878,7 @@ function shortHorizonCardsHtml(pack) {
     const cards = week.map((w) => `<article class="call-card${w.region === "global" ? " global" : ""}">
       <p class="where">Next ${horizon} days · ${w.label} M≥${w.magnitude_min}</p>
       <div class="chance">${w.chance_plain || "—"}<small>${horizon === 3 ? (rateTimes(w) || "every reading can move this") : "beside the 30-day card"}</small></div>
-      <p class="etas">Typical year: ${w.climatology_chance_plain || "—"}</p>
+      <p class="etas">Usual rate: ${w.climatology_chance_plain || "—"}</p>
       ${horizon === 3 && w.base_chance_plain ? `<p class="etas">Shared model: ${w.base_chance_plain}. Readings then add on top.</p>` : ""}
       ${horizon === 3 && w.group_plain ? `<p class="etas">${w.group_plain}</p>` : ""}
       ${horizon === 3 && (w.issued_from === "votes" || w.issued_from === "open") ? voteBits(w) : `<p class="etas">${w.beats_climatology ? "Beat the five-year rate on later mornings." : "Has not beaten the five-year rate on later mornings."}</p>`}
@@ -1910,18 +1911,18 @@ function renderMainshock(snap) {
   grid.innerHTML = freshWeek + regions.map((r) => {
     const beat = r.beats_climatology === true;
     const leaked = r.recipe_leaked;
-    const verdict = beat ? " · model ranks and errors better" : leaked ? " · hunt leakage, does not count" : " · has not beaten a typical year yet";
+    const verdict = beat ? " · model ranks and errors better" : leaked ? " · hunt leakage, does not count" : " · has not beaten the usual rate yet";
     const why = (r.why || []).slice(0, 4).join(", ");
     const tw = r.this_week || {};
     const attempt = tw.fresh_raw_chance_plain || tw.leftover_raw_chance_plain || chance(tw.fresh_raw_p ?? tw.leftover_raw_p);
     const attemptLine = attempt
-      ? `<div class="k">this week's published chance</div><div class="v">${attempt}${chanceKind(tw) ? ` · ${chanceKind(tw)}` : ""}${tw.climatology_chance_plain ? ` · typical year ${tw.climatology_chance_plain}` : ""}</div>`
+      ? `<div class="k">this week's published chance</div><div class="v">${attempt}${chanceKind(tw) ? ` · ${chanceKind(tw)}` : ""}${tw.climatology_chance_plain ? ` · usual rate ${tw.climatology_chance_plain}` : ""}</div>`
       : "";
     return `<article class="card head-card">
       <h3>${r.label} · M≥${r.magnitude_min}</h3>
       <p class="hint">${r.n_score} later mornings · first-shock hit rate ${pct(r.fresh_rate_holdout)} (aftershocks included: ${pct(r.raw_rate_holdout)})</p>
       ${attemptLine}
-      <div class="k">error vs a typical year</div><div class="v">${num(r.brier, 3)} / ${num(r.climatology_brier, 3)}${r.brier_p_holm != null ? ` · Holm p=${num(r.brier_p_holm, 3)}` : (r.brier_p_value != null ? ` · bootstrap p=${num(r.brier_p_value, 3)}` : "")}${r.brier_week != null ? ` · week ${num(r.brier_week, 3)} / ${num(r.climatology_brier_week, 3)}` : ""}${verdict}</div>
+      <div class="k">error vs the usual rate</div><div class="v">${num(r.brier, 3)} / ${num(r.climatology_brier, 3)}${r.brier_p_holm != null ? ` · Holm p=${num(r.brier_p_holm, 3)}` : (r.brier_p_value != null ? ` · bootstrap p=${num(r.brier_p_value, 3)}` : "")}${r.brier_week != null ? ` · week ${num(r.brier_week, 3)} / ${num(r.climatology_brier_week, 3)}` : ""}${verdict}</div>
       <div class="k">recipe</div><div class="v">${r.recipe || "—"}${r.issued_from === "shared" ? " · issued from the shared stack" : r.issued_from === "pooled" ? " · issued from the pooled model" : r.issued_from === "shrunk" ? " · issued from the shrunk sibling" : tw.pooled_chance_plain ? ` · pooled ${tw.pooled_chance_plain}` : ""}</div>
       <div class="k">when the model was loudest</div><div class="v">${pct(r.hit_rate)} happened · ${pct(r.time_in_alarm)} of days · lift ${r.lift == null ? "—" : `${(r.lift * 100).toFixed(1)} pt`}</div>
       ${why ? `<p class="hint">Leaned on ${why}.</p>` : ""}
@@ -1971,7 +1972,7 @@ function renderMainshock(snap) {
     const al = pack.alpine_sequence;
     const r = (al.regions || [])[0];
     const tw = r?.this_week || {};
-    grid.insertAdjacentHTML("beforeend", `<article class="card head-card"><h3>Alpine sequence extra</h3><p class="hint">${al.note || ""}</p>${r ? `<div class="k">this week's sequence call</div><div class="v">${tw.fresh_raw_chance_plain || tw.chance_plain || "—"} · typical year ${tw.climatology_chance_plain || "—"}</div><div class="k">error vs a typical year</div><div class="v">${num(r.brier, 3)} / ${num(r.climatology_brier, 3)}</div><div class="k">on the published chance</div><div class="v">sidecar only · never mixed in</div>` : ""}</article>`);
+    grid.insertAdjacentHTML("beforeend", `<article class="card head-card"><h3>Alpine sequence extra</h3><p class="hint">${al.note || ""}</p>${r ? `<div class="k">this week's sequence call</div><div class="v">${tw.fresh_raw_chance_plain || tw.chance_plain || "—"} · usual rate ${tw.climatology_chance_plain || "—"}</div><div class="k">error vs the usual rate</div><div class="v">${num(r.brier, 3)} / ${num(r.climatology_brier, 3)}</div><div class="k">on the published chance</div><div class="v">sidecar only · never mixed in</div>` : ""}</article>`);
   }
   if (freshMode() !== "lastweek") {
     const foils = foilCardsHtml(snap);
@@ -2139,7 +2140,7 @@ function renderAftershock(pack) {
       <h3>${w.label} · M${w.magnitude_min}+</h3>
       <div class="k">aftershock model, any quake</div><div class="v">${w.chance_plain || "—"}</div>
       <div class="k">published fresh-shock call</div><div class="v">${w.fresh_chance_plain || "—"}</div>
-      <div class="k">typical year</div><div class="v">${w.climatology_chance_plain || "—"}</div>
+      <div class="k">usual rate</div><div class="v">${w.climatology_chance_plain || "—"}</div>
       ${w.foil_chance_plain ? `<div class="k">discarded foil (aftershock × gains)</div><div class="v">${w.foil_chance_plain}${w.foil_gain != null ? ` · ×${Number(w.foil_gain).toFixed(2)}` : ""}</div>` : ""}
       <p class="hint">${w.sentence || ""}</p>
     </article>
@@ -2661,11 +2662,141 @@ async function loadSeries() {
   }
 }
 
+const HOW_STATUS = {
+  complete: { label: "Available", cls: "ok" },
+  archive_ended: { label: "Archive ended", cls: "muted" },
+  publisher_lag: { label: "Publisher lag", cls: "warn" },
+  stale: { label: "Stale", cls: "warn" },
+  gappy: { label: "Gappy", cls: "warn" },
+  missing: { label: "Not available", cls: "bad" },
+};
+
+function esc(s) {
+  return String(s ?? "").replace(/[&<>"']/g, (c) => (
+    { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]
+  ));
+}
+
+function howStatusBadge(source) {
+  const v = source.verdict || "missing";
+  const meta = HOW_STATUS[v] || { label: v, cls: "muted" };
+  const bits = [`<span class="how-status ${meta.cls}">${meta.label}</span>`];
+  if (source.required) bits.push(`<span class="how-status req">Required</span>`);
+  if (source.note) bits.push(`<span class="how-note">${esc(source.note)}</span>`);
+  return bits.join(" ");
+}
+
+function renderScoring(scoring) {
+  const el = $("how-scoring");
+  if (!el || !scoring) return;
+  const block = (title, body, extra) => `
+    <article class="card how-block">
+      <h3>${esc(title)}</h3>
+      ${body ? `<p>${esc(body)}</p>` : ""}
+      ${extra || ""}
+    </article>`;
+  const list = (items) => `<ul class="how-scoring-list">${items.map((i) => `<li>${esc(i)}</li>`).join("")}</ul>`;
+  el.innerHTML = [
+    block(scoring.issued_card.title, scoring.issued_card.what, list(scoring.issued_card.score)),
+    block(scoring.selection_scan.title, scoring.selection_scan.what, `${list(scoring.selection_scan.gates)}<p class="hint">${esc(scoring.selection_scan.baseline)}</p>`),
+    block(scoring.first_shock.title, scoring.first_shock.what),
+    block(scoring.missingness.title, scoring.missingness.what),
+    `<p class="hint how-caution">${esc(scoring.caution)}</p>`,
+  ].join("");
+}
+
+function renderGroups() {
+  const el = $("how-groups");
+  const inv = state.sourcesInv;
+  if (!el || !inv) return;
+  const groups = inv.groups?.groups || [];
+  if (!groups.length) {
+    el.innerHTML = `<p class="hint">No feature table found, so no groups to list.</p>`;
+    return;
+  }
+  const rows = groups
+    .map((g) => `
+      <li class="how-group" title="examples: ${esc((g.examples || []).join(", "))}">
+        <span class="how-group-name">${esc(g.family)}</span>
+        <span class="how-group-count">${g.n_columns} columns</span>
+        <span class="how-group-label">${esc(g.label)}</span>
+      </li>`)
+    .join("");
+  el.innerHTML = `
+    <p class="hint">${esc(inv.groups.driver_columns)} research-driver columns across ${groups.length} families. This is the complete live grouping; nothing is hand-picked for the page.</p>
+    <ul class="how-group-list">${rows}</ul>`;
+}
+
+function renderSources() {
+  const el = $("how-sources");
+  const inv = state.sourcesInv;
+  if (!el || !inv) return;
+  const filter = ($("how-source-filter")?.value || "").trim().toLowerCase();
+  const waves = inv.sources?.waves || {};
+  const waveKeys = ["wave1", "wave2", "wave3", "wave4"];
+  let shown = 0;
+  let total = 0;
+  const sections = [];
+  for (const wk of waveKeys) {
+    const wave = waves[wk];
+    if (!wave) continue;
+    let srcs = wave.sources || [];
+    total += srcs.length;
+    if (filter) {
+      srcs = srcs.filter((s) =>
+        [s.source, s.provider, s.what, s.role, s.verdict, s.note]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase()
+          .includes(filter)
+      );
+    }
+    shown += srcs.length;
+    if (!srcs.length) continue;
+    const rows = srcs
+      .map((s) => `
+        <li class="how-source" data-source="${esc(s.source)}">
+          <div class="how-source-head">
+            <code class="how-source-id">${esc(s.source)}</code>
+            ${howStatusBadge(s)}
+          </div>
+          <p class="how-source-provider">${esc(s.provider)}</p>
+          <p class="how-source-what">${esc(s.what)}</p>
+        </li>`)
+      .join("");
+    sections.push(`
+      <details class="how-wave" ${filter || waveKeys.length === 1 ? "open" : ""}>
+        <summary>${esc(wave.label)} <span class="how-wave-count">${srcs.length} source${srcs.length === 1 ? "" : "s"}</span></summary>
+        <ul class="how-source-list">${rows}</ul>
+      </details>`);
+  }
+  const countEl = $("how-source-count");
+  if (countEl) {
+    countEl.textContent = filter ? `${shown} of ${total} sources match` : `${total} sources total`;
+  }
+  el.innerHTML = sections.length
+    ? sections.join("")
+    : `<p class="hint">No sources match that filter.</p>`;
+}
+
+async function loadSources() {
+  try {
+    state.sourcesInv = await get("/api/sources");
+    renderScoring(state.sourcesInv.scoring);
+    renderGroups();
+    renderSources();
+  } catch (err) {
+    const el = $("how-scoring");
+    if (el) el.innerHTML = `<p class="hint">Could not load the source list: ${esc(err.message)}.</p>`;
+  }
+}
+
 function wireUi() {
   document.querySelectorAll(".tab").forEach((btn) => {
     btn.addEventListener("click", () => showTab(btn.dataset.tab));
   });
   $("day-go")?.addEventListener("click", () => loadDay());
+  $("how-source-filter")?.addEventListener("input", () => renderSources());
   const applyLedger = () => { state.offset = 0; loadLedger(); };
   $("ledger-go")?.addEventListener("click", applyLedger);
   ["f-model", "f-region", "f-kind", "f-hit"].forEach((id) => {
@@ -2735,11 +2866,12 @@ async function boot() {
   const globe = get("/api/globe").then(renderWeek).catch((err) => {
     if ($("globe-meta")) $("globe-meta").textContent = `Could not load this week’s calls: ${err.message}`;
   });
+  const sources = loadSources().catch(() => {});
   try {
     state.snap = await get("/api/snapshot", 3);
     await loadFreshHunt(state.snap);
     await loadSequenceHunt(state.snap);
-    await Promise.all([bench, mind, globe]);
+    await Promise.all([bench, mind, globe, sources]);
     renderOverview(state.snap);
     renderSavedCalls(state.snap.saved_calls);
     renderScoreboard(state.snap);

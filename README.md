@@ -1,10 +1,16 @@
 # Unconventional earthquake prediction lab
 
-This repo tries to **predict** earthquakes.
+**An experimental research project — not a validated earthquake warning service.**
 
-Agencies already publish clustering forecasts (ETAS, aftershock decay, long-term hazard maps). We are not here to rebuild those and stop. Catalog clustering is one input. The product is a model that also eats solar polar fields, solar wind, geomagnetic indices, tides, lunar geometry, ionosphere, and anything else we can timestamp and replay — then **issues a call**: where, how big, and in what window.
+This app tests whether measurements such as solar wind, magnetic activity, Moon geometry, tides and GPS movement can help estimate when and where a first large earthquake might happen. It compares those estimates with the usual earthquake rate and keeps aftershock forecasts separate.
 
-USGS will tell you this is not possible. That is the point of the experiment. If the unconventional stack cannot beat a dumb catalog baseline on a later time window, we keep the data and change the model. We do not pretend a Poisson map is the deliverable.
+Each card names a region, a minimum earthquake size and a time window. Its number is an experimental model estimate, not a proven frequency or a safety alert. A convincing result must beat a simple comparison forecast on the same events and dates. A good-looking historical pattern is not enough.
+
+## How it works
+
+Run `eqpred serve` and open http://127.0.0.1:8765/#how for the plain-English **How it works** guide. It explains the cards, input data, comparison forecasts, saved calls and limitations. The public GitHub repository contains the code and documentation; it is not a hosted live dashboard.
+
+The detailed documents below are technical references and include older development plans. Check the current code and saved results before treating a plan as an implemented feature.
 
 ## Read this first
 
@@ -96,4 +102,4 @@ SWPC JSON is a short operational feed (GOES X-ray / live Kp). The long replay fo
 eqpred serve
 ```
 
-opens a local UI at http://127.0.0.1:8765 — scoreboard, filterable ledger, day inspector, driver charts, and a 2D map of the New Zealand box plus ComCat events. It reads `data/`. It is not a 3D globe; global cards are Earth-wide and have no polygon yet.
+opens the local dashboard at http://127.0.0.1:8765 — a globe, current experimental cards, saved calls, results, data-source views, research tools and the **How it works** guide. It reads the local `data/` directory. Global cards cover the whole Earth; the named-region boxes are shown on the globe.

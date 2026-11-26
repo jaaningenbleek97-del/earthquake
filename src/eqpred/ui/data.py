@@ -826,6 +826,9 @@ def _attach_mainshock(card: dict, pack: dict | None, *, issue_day: str | None = 
         climate = card.get("competitor_climatology_p")
     hero = fresh_raw if fresh_raw is not None else match.get("p")
     hero_chance = match.get("fresh_raw_chance_plain") or match.get("chance_plain") or _chance_copy(hero)
+    horizon = int(match.get("horizon_days") or card.get("horizon_days") or HORIZON_DAYS)
+    magnitude = match.get("magnitude_min", card.get("magnitude_min"))
+    display_sentence = _working_sentence(rid, magnitude, horizon, hero_chance, climate)
     card = {
         **card,
         "fresh_p": hero,
@@ -835,7 +838,7 @@ def _attach_mainshock(card: dict, pack: dict | None, *, issue_day: str | None = 
         "fresh_why": why,
         "held_to_climatology": held,
         "fresh_parts": [{"name": name, "label": name, "gain": None} for name in why],
-        "fresh_sentence": match.get("sentence"),
+        "fresh_sentence": display_sentence,
         "week_state": match.get("week_state") or ("rate" if held else "beat"),
         "traffic_light": match.get("traffic_light"),
         "traffic_sentence": match.get("traffic_sentence"),
@@ -1046,6 +1049,19 @@ def _saved_calls(quakes: pd.DataFrame | None, root: Path | None) -> dict:
         return {"rows": [], "n": 0, "n_waiting": 0, "n_closed": 0, "n_hits": 0, "plain": "Saved calls could not be scored."}
 
 
+def _working_sentence(rid, magnitude, horizon, chance, climate) -> str:
+    """Display-only explanation; never rewrites the stored forecast or rationale."""
+    size = f"magnitude {float(magnitude):g} or larger" if magnitude is not None else "large"
+    place = "anywhere on Earth" if rid == "global" else f"in the {PLACE_SHORT.get(rid, rid)} region"
+    return (
+        f"The fresh-shock model's experimental estimate is {chance or 'not available'} for at least one "
+        f"{size} earthquake {place} in the next {horizon} days. "
+        "It aims to count first large earthquakes, rather than the aftershocks that follow. "
+        f"The usual rate for the same window is {_chance_copy(climate) or 'not available'}. "
+        "This is not a validated warning."
+    )
+
+
 def _apply_live_row(card: dict | None, row: dict) -> dict:
     """The main-screen number is the latest working card. Saved exams stay on their tab."""
     p = row.get("p")
@@ -1053,7 +1069,11 @@ def _apply_live_row(card: dict | None, row: dict) -> dict:
     climate = row.get("climatology_p")
     climate_chance = row.get("climatology_chance_plain") or _chance_copy(climate)
     held = bool(row.get("held_to_climatology"))
-    sentence = row.get("sentence") or (card or {}).get("fresh_sentence") or (card or {}).get("sentence") or ""
+    sentence = _working_sentence(
+        row.get("region") or (card or {}).get("region_name") or "global",
+        row.get("magnitude_min", (card or {}).get("magnitude_min")),
+        int(row.get("horizon_days") or 30), chance, climate,
+    )
     base = dict(card or {})
     issue = str(row.get("issue_day") or "")[:10]
     base.update(
