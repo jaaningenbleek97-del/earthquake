@@ -259,3 +259,67 @@ def test_research_v2_nan_propagation_and_wrap_free_forward_shift():
     polar_drv = polar_mod._build_drivers(feat)
     assert np.all(np.isnan(polar_drv["pm_stability_low"]))  # <365 days -> rank is NaN -> stays NaN
     assert np.all(np.isnan(polar_drv["phi_trans_gap1"].iloc[:6]))
+
+
+def test_score_saved_calls_grades_3d_7d_30d_prospective_tracks_and_excludes_late(tmp_path):
+    from eqpred.eval.vote_freeze import append_entries, score_saved_calls
+
+    entries_on_time = [
+        {
+            "model_id": "open.3d",
+            "region": "hikurangi",
+            "label": "Hikurangi",
+            "magnitude_min": 4.5,
+            "horizon_days": 3,
+            "p": 0.05,
+            "climatology_p": 0.15,
+            "issue_day": "2026-10-01",
+        },
+        {
+            "model_id": "card.7d",
+            "region": "hikurangi",
+            "label": "Hikurangi",
+            "magnitude_min": 5.0,
+            "horizon_days": 7,
+            "p": 0.04,
+            "climatology_p": 0.12,
+            "issue_day": "2026-10-01",
+        },
+    ]
+    append_entries(entries_on_time, root=tmp_path, written_at=datetime(2026, 10, 1, 2, tzinfo=timezone.utc))
+    # Late-written row must not enter prospective track rollups.
+    append_entries(
+        [
+            {
+                "model_id": "card.7d",
+                "region": "hikurangi",
+                "label": "Hikurangi",
+                "magnitude_min": 5.0,
+                "horizon_days": 7,
+                "p": 0.99,
+                "climatology_p": 0.12,
+                "issue_day": "2026-10-02",
+            }
+        ],
+        root=tmp_path,
+        written_at=datetime(2026, 10, 15, tzinfo=timezone.utc),
+    )
+
+    quakes = pd.DataFrame(
+        {
+            "observed_at": [pd.Timestamp("2026-10-20T00:00:00Z")],
+            "magnitude": [4.0],
+            "latitude": [0.0],
+            "longitude": [0.0],
+            "lat": [0.0],
+            "lon": [0.0],
+        }
+    )
+    report = score_saved_calls(quakes, root=tmp_path)
+    assert (tmp_path / "data" / "eval" / "saved_calls_score.json").exists()
+    assert report["n_not_forecasts"] == 1
+    by_h = {row["horizon_days"]: row for row in report["tracks"]}
+    assert set(by_h) == {3, 7}
+    assert by_h[3]["n_closed"] == 1 and by_h[3]["beats_usual"] is True
+    assert by_h[7]["n_closed"] == 1 and by_h[7]["n_prospective"] == 1 and by_h[7]["beats_usual"] is True
+

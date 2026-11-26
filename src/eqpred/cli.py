@@ -447,10 +447,26 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.cmd == "score":
+        from eqpred.eval.saved_strategies import score_saved
         from eqpred.eval.score import score_predictions, summarize_ledger
+        from eqpred.eval.vote_freeze import score_saved_calls
 
         ledger = score_predictions()
-        print(json.dumps(summarize_ledger(ledger), indent=2))
+        summary = summarize_ledger(ledger)
+        saved_calls = score_saved_calls()
+        saved_strategies = score_saved()
+        summary["saved_calls"] = {
+            "n": saved_calls["n"],
+            "n_closed": saved_calls["n_closed"],
+            "n_waiting": saved_calls["n_waiting"],
+            "n_hits": saved_calls["n_hits"],
+            "tracks": saved_calls["tracks"],
+            "by_region": saved_calls["by_region"],
+        }
+        summary["saved_strategy_cards"] = {
+            "n_cards": len(saved_strategies.get("cards") or []),
+        }
+        print(json.dumps(summary, indent=2, default=str))
         return 0
 
     if args.cmd == "human":

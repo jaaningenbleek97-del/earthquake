@@ -771,8 +771,11 @@ def saved_call_rows(quakes: pd.DataFrame | None = None, root: Path | None = None
         )
     if n_late:
         plain += f" {n_late} were written after their window opened. They are kept, but they are not forecasts."
+    tracks, by_region = _summarize_forecast_rows(rows)
     return {
         "rows": rows,
+        "tracks": tracks,
+        "by_region": by_region,
         "n": len(rows),
         "n_waiting": n_waiting,
         "n_closed": n_closed,
@@ -780,6 +783,118 @@ def saved_call_rows(quakes: pd.DataFrame | None = None, root: Path | None = None
         "n_not_forecasts": n_late,
         "plain": plain,
     }
+
+
+def _summarize_group(part: list[dict[str, Any]]) -> dict[str, Any]:
+    closed = [
+        r
+        for r in part
+        if r.get("status") in {"hit", "miss"}
+        and r.get("p") is not None
+        and r.get("climatology_p") is not None
+    ]
+    n_waiting = sum(1 for r in part if r.get("status") == "waiting")
+    n_closed = len(closed)
+    if not n_closed:
+        return {
+            "n_prospective": len(part),
+            "n_closed": 0,
+            "n_waiting": n_waiting,
+            "n_hits": 0,
+            "hit_rate": None,
+            "mean_p": None,
+            "usual_rate": None,
+            "brier": None,
+            "usual_brier": None,
+            "information_gain": None,
+            "beats_usual": None,
+        }
+    p = np.asarray([float(r["p"]) for r in closed], dtype=float)
+    c = np.asarray([float(r["climatology_p"]) for r in closed], dtype=float)
+    y = np.asarray([1.0 if r["status"] == "hit" else 0.0 for r in closed], dtype=float)
+    brier = float(np.mean((p - y) ** 2))
+    usual_brier = float(np.mean((c - y) ** 2))
+    ig = information_gain(p, y, c) if n_closed >= MIN_N else None
+    if ig is not None and not np.isfinite(ig):
+        ig = None
+    return {
+        "n_prospective": len(part),
+        "n_closed": n_closed,
+        "n_waiting": n_waiting,
+        "n_hits": int(y.sum()),
+        "hit_rate": _jsonable(float(y.mean())),
+        "mean_p": _jsonable(float(p.mean())),
+        "usual_rate": _jsonable(float(c.mean())),
+        "brier": _jsonable(brier),
+        "usual_brier": _jsonable(usual_brier),
+        "information_gain": _jsonable(ig),
+        "beats_usual": bool(brier < usual_brier),
+    }
+
+
+def _summarize_forecast_rows(rows: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Roll up prospective saved calls by (model, horizon) and by (model, horizon, region)."""
+    prospective = [r for r in rows if r.get("forecast") is True]
+    track_groups: dict[tuple[str, str, int], list[dict[str, Any]]] = {}
+    region_groups: dict[tuple[str, str, int, str], list[dict[str, Any]]] = {}
+    for r in prospective:
+        tkey = (str(r.get("model_id") or ""), str(r.get("model") or ""), int(r.get("horizon_days") or 0))
+        track_groups.setdefault(tkey, []).append(r)
+        rkey = (*tkey, str(r.get("region") or ""))
+        region_groups.setdefault(rkey, []).append(r)
+
+    tracks: list[dict[str, Any]] = []
+    for (mid, mname, horizon), part in sorted(track_groups.items(), key=lambda kv: (kv[0][2], kv[0][1])):
+        tracks.append(
+            {
+                "model_id": mid,
+                "model": mname,
+                "horizon_days": horizon,
+                **_summarize_group(part),
+            }
+        )
+
+    by_region: list[dict[str, Any]] = []
+    for (mid, mname, horizon, region), part in sorted(
+        region_groups.items(),
+        key=lambda kv: (kv[0][2], kv[0][1], _SAVED_REGION_ORDER.get(kv[0][3], 9)),
+    ):
+        sample = part[0]
+        by_region.append(
+            {
+                "model_id": mid,
+                "model": mname,
+                "horizon_days": horizon,
+                "region": region,
+                "label": sample.get("label") or region,
+                "magnitude_min": sample.get("magnitude_min"),
+                **_summarize_group(part),
+            }
+        )
+    return tracks, by_region
+
+
+def score_saved_calls(quakes: pd.DataFrame | None = None, root: Path | None = None) -> dict[str, Any]:
+    """Grade every prospective 3-day, 7-day, and 30-day saved call and write saved_calls_score.json."""
+    from eqpred.paths import data_dir
+
+    pack = saved_call_rows(quakes, root)
+    report = {
+        "scored_at": iso(datetime.now(timezone.utc)),
+        "writes_issued_p": False,
+        "n": pack["n"],
+        "n_closed": pack["n_closed"],
+        "n_waiting": pack["n_waiting"],
+        "n_hits": pack["n_hits"],
+        "n_not_forecasts": pack["n_not_forecasts"],
+        "plain": pack["plain"],
+        "tracks": pack["tracks"],
+        "by_region": pack["by_region"],
+    }
+    dest = data_dir(root) / "eval" / "saved_calls_score.json"
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    write_json(dest, report, default=str)
+    return report
 
 
 def _written_note(entry: dict[str, Any], forecast: bool) -> tuple[str | None, str]:

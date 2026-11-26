@@ -1354,6 +1354,24 @@ function renderSavedCalls(pack) {
     out.innerHTML = `<p class="empty">No saved calls yet.</p>`;
     return;
   }
+  const byRegion = pack?.by_region || [];
+  const scoreHtml = byRegion.length
+    ? `<article class="card"><h3>Prospective score by card and place</h3><p class="hint">Only calls written on time count here. Lower Brier error is better; positive information gain beats the usual rate.</p><div class="table-wrap"><table>
+      <thead><tr><th>Card</th><th>Place</th><th>Window</th><th>Closed</th><th>Waiting</th><th>Hits</th><th>Mean estimate</th><th>Usual rate</th><th>Brier / Usual</th><th>Info gain</th></tr></thead>
+      <tbody>${byRegion.map((r) => `<tr>
+        <td>${r.model}</td>
+        <td>${r.label}</td>
+        <td>${r.horizon_days} days · M≥${r.magnitude_min}</td>
+        <td>${r.n_closed}</td>
+        <td>${r.n_waiting}</td>
+        <td>${r.n_closed ? `${r.n_hits} (${pct(r.hit_rate)})` : "—"}</td>
+        <td>${r.mean_p == null ? "—" : pct(r.mean_p)}</td>
+        <td>${r.usual_rate == null ? "—" : pct(r.usual_rate)}</td>
+        <td>${r.brier == null ? "—" : `${num(r.brier, 4)} / ${num(r.usual_brier, 4)}`}</td>
+        <td>${r.information_gain == null ? "—" : `${r.information_gain >= 0 ? "+" : ""}${num(r.information_gain, 4)}`}</td>
+      </tr>`).join("")}</tbody>
+    </table></div></article>`
+    : "";
   const days = [];
   for (const row of rows) {
     if (!days.length || days[days.length - 1].day !== row.issue_day) {
@@ -1362,7 +1380,7 @@ function renderSavedCalls(pack) {
       days[days.length - 1].rows.push(row);
     }
   }
-  out.innerHTML = days.map((group) => {
+  out.innerHTML = scoreHtml + days.map((group) => {
     const body = group.rows.map((row) => `<tr>
       <td>${row.model}</td>
       <td>${row.label}</td>
