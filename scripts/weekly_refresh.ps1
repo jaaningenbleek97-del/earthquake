@@ -16,8 +16,11 @@ $end = $now.AddDays(1).ToString("yyyy-MM-dd")
 
 function Invoke-Step([string]$Name, [string[]]$Arguments) {
     "=== $Name started $(Get-Date -Format o)" | Out-File -FilePath $log -Append -Encoding utf8
-    & $eqpred @Arguments 2>&1 | Out-File -FilePath $log -Append -Encoding utf8
+    $output = & $eqpred @Arguments 2>&1
     $code = $LASTEXITCODE
+    if ($null -ne $output) {
+        $output | ForEach-Object { "$_" } | Out-File -FilePath $log -Append -Encoding utf8
+    }
     "=== $Name finished with exit code $code at $(Get-Date -Format o)" | Out-File -FilePath $log -Append -Encoding utf8
     return $code
 }

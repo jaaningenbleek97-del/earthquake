@@ -232,24 +232,33 @@ def issue_predictions(
     end: datetime,
     horizon_days: int = 30,
     root: Path | None = None,
+    skip_existing: bool = False,
 ) -> list[dict]:
     from eqpred.eval.mainshock import FRESH_MODEL_ID, issued_fresh_daily
 
     features = pd.read_parquet(feature_dir(root) / "global_daily.parquet")
     features["issue_time"] = parse_utc(features["issue_time"])
-    quakes = load_comcat(root)
     dest = prediction_dir(root)
-    registry = ensure_registered(root)
-    budget = AlertBudget.from_config(load_budget(root))
-    _feat, daily = issued_fresh_daily(root=root, features=features, quakes=quakes)
-
+    prior = load_batch_cards(dest)
     window = (
         (features["issue_time"] >= utc_ts(start))
         & (features["issue_time"] < utc_ts(end))
     )
+    if skip_existing and prior:
+        existing_days = {_issued_day(card) for card in prior if card.get("issued_at")}
+        issue_days = parse_utc(features["issue_time"]).dt.tz_convert("UTC").dt.normalize()
+        if bool(window.any()) and not bool((window & ~issue_days.isin(existing_days)).any()):
+            print("all requested issue mornings already have cards on disk")
+            return []
+        window = window & ~issue_days.isin(existing_days)
+
+    quakes = load_comcat(root)
+    registry = ensure_registered(root)
+    budget = AlertBudget.from_config(load_budget(root))
+    _feat, daily = issued_fresh_daily(root=root, features=features, quakes=quakes)
+
     cards: list[dict] = []
     written = datetime.now(timezone.utc)
-    prior = load_batch_cards(dest)
     window = begin_issue(features, window, root, dest)
     issued_days = {
         pd.Timestamp(ts).tz_convert("UTC").normalize()
@@ -332,7 +341,10 @@ def issue_predictions(
                 )
 
     stamp_cards(cards, registry)
-    out = dest / f"batch-{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}.json"
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    out = dest / f"batch-{stamp}.json"
+    if out.exists():
+        out = dest / f"batch-{stamp}-{uuid4().hex[:6]}.json"
     out.write_text(json.dumps(cards, indent=2), encoding="utf-8")
     write_batch_meta(out, registry, n_cards=len(cards))
     print(f"registry {registry['id']}")

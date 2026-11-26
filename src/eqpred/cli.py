@@ -42,6 +42,11 @@ def main(argv: list[str] | None = None) -> int:
 
     feats = sub.add_parser("features", help="Build daily point-in-time features")
     feats.add_argument("--train-end", default="2018-12-31")
+    feats.add_argument(
+        "--through",
+        default=None,
+        help="extend daily feature calendar through this UTC date even on quiet earthquake days",
+    )
 
     fit = sub.add_parser("fit", help="Fit ETAS × modulator on the training era")
     fit.add_argument("--train-end", default="2018-12-31")
@@ -50,6 +55,11 @@ def main(argv: list[str] | None = None) -> int:
     pred.add_argument("--start", required=True)
     pred.add_argument("--end", required=True)
     pred.add_argument("--horizon", type=int, default=30)
+    pred.add_argument(
+        "--skip-existing",
+        action="store_true",
+        help="leave mornings that already have cards on disk untouched",
+    )
 
     bat = sub.add_parser("battery", help="Paper tests + 180-day solar time-shift null")
     bat.add_argument("--holdout-start", default="2019-01-01")
@@ -139,6 +149,11 @@ def main(argv: list[str] | None = None) -> int:
         "--locked-thin",
         action="store_true",
         help="Paper-score the frozen pre-registered source list (does not rewrite issued p)",
+    )
+    mainshock_mode.add_argument(
+        "--reuse-sidecars",
+        action="store_true",
+        help="Refresh issued boxes, short horizons, and sealed calls while reusing cached research sidecars",
     )
 
     after = sub.add_parser(
@@ -309,7 +324,10 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "features":
         from eqpred.features.build import build_features
 
-        frame = build_features(train_end=args.train_end)
+        kwargs = {"train_end": args.train_end}
+        if args.through:
+            kwargs["through"] = args.through
+        frame = build_features(**kwargs)
         print(f"features {len(frame)} days -> data/features/global_daily.parquet")
         return 0
 
@@ -376,7 +394,10 @@ def main(argv: list[str] | None = None) -> int:
         from eqpred.models.predict import issue_predictions
 
         try:
-            cards = issue_predictions(_ts(args.start), _ts(args.end), horizon_days=args.horizon)
+            pred_kwargs = {"horizon_days": args.horizon}
+            if args.skip_existing:
+                pred_kwargs["skip_existing"] = True
+            cards = issue_predictions(_ts(args.start), _ts(args.end), **pred_kwargs)
         except StaleSourcesError as exc:
             print(json.dumps(exc.report, indent=2, default=str))
             print("refused: required sources stale; existing cards left on disk")
@@ -626,7 +647,18 @@ def main(argv: list[str] | None = None) -> int:
             )
             return 0
 
-        report = run_mainshock(train_end=args.train_end, holdout_start=args.holdout_start)
+        if args.reuse_sidecars:
+            from eqpred.eval.mainshock import read_mainshock
+
+            has_prior = read_mainshock() is not None
+            report = run_mainshock(
+                train_end=args.train_end,
+                holdout_start=args.holdout_start,
+                experiment_ids=() if has_prior else None,
+                reuse_sidecars=has_prior,
+            )
+        else:
+            report = run_mainshock(train_end=args.train_end, holdout_start=args.holdout_start)
         print(report["note"])
         print(
             json.dumps(

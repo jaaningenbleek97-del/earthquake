@@ -67,6 +67,7 @@ def _proton_spike(density: pd.Series, train_end: pd.Timestamp) -> pd.Series:
 def build_features(
     train_end: str = "2018-12-31",
     root: Path | None = None,
+    through: str | pd.Timestamp | None = None,
 ) -> pd.DataFrame:
     quakes = load_comcat(root)
     versions = load_comcat_versions(root)
@@ -76,9 +77,18 @@ def build_features(
     geom = latest_raw("computed.geometry", root)
 
     quakes["observed_at"] = parse_utc(quakes["observed_at"])
-    # Calendar follows the ingested OMNI window, not the full Wilcox archive.
+    # Calendar follows the ingested OMNI/geometry window so a globally quiet
+    # earthquake day still gets a point-in-time feature row.
     start = parse_utc(omni["observed_at"]).min().floor("D")
-    end = parse_utc(quakes["observed_at"]).max().floor("D")
+    end_candidates = [parse_utc(quakes["observed_at"]).max().floor("D")]
+    for candidate_frame in (omni, geom):
+        if not candidate_frame.empty and "observed_at" in candidate_frame.columns:
+            ts = parse_utc(candidate_frame["observed_at"]).max()
+            if pd.notna(ts):
+                end_candidates.append(ts.floor("D"))
+    if through is not None:
+        end_candidates.append(utc_ts(through).floor("D"))
+    end = max(end_candidates)
     days = pd.date_range(start, end, freq="D", tz="UTC")
 
     windows = significant_windows(spf, quakes, version="v2", train_end=train_end)

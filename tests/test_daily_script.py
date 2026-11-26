@@ -60,5 +60,5 @@ def test_daily_still_blocks_issuance_if_refresh_does_not_recover(daily_runner):
 
 def test_daily_returns_success_only_after_successful_predict(daily_runner):
     proc, calls = daily_runner(predict_exit=0)
-    assert calls == ["ingest", "ingest", "watchdog", "features", "mainshock", "predict"]
+    assert calls == ["ingest", "ingest", "watchdog", "features", "mainshock", "predict", "score"]
     assert proc.returncode == 0

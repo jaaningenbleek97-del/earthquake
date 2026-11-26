@@ -13,14 +13,22 @@ $log = Join-Path $logs ("daily_cards_{0}.log" -f (Get-Date -Format "yyyyMMdd_HHm
 $env:PYTHONUNBUFFERED = "1"
 $eqpred = Join-Path $repo ".venv\Scripts\eqpred.exe"
 $now = (Get-Date).ToUniversalTime()
-$start = $now.AddDays(-10).ToString("yyyy-MM-dd")
-$end = $now.AddDays(1).ToString("yyyy-MM-dd")
-$today = $now.ToString("yyyy-MM-dd")
+$utcToday = $now.Date
+# Issue for the upcoming UTC 00:00Z morning so written_at precedes valid_from,
+# while also catching up utcToday once if it has no card on disk yet.
+$issueDate = if ($now.TimeOfDay.TotalSeconds -gt 0) { $utcToday.AddDays(1) } else { $utcToday }
+$start = $utcToday.AddDays(-10).ToString("yyyy-MM-dd")
+$today = $utcToday.ToString("yyyy-MM-dd")
+$issueDay = $issueDate.ToString("yyyy-MM-dd")
+$end = $issueDate.AddDays(1).ToString("yyyy-MM-dd")
 
 function Invoke-Step([string]$Name, [string[]]$Arguments) {
     "=== $Name started $(Get-Date -Format o)" | Out-File -FilePath $log -Append -Encoding utf8
-    & $eqpred @Arguments 2>&1 | Out-File -FilePath $log -Append -Encoding utf8
+    $output = & $eqpred @Arguments 2>&1
     $code = $LASTEXITCODE
+    if ($null -ne $output) {
+        $output | ForEach-Object { "$_" } | Out-File -FilePath $log -Append -Encoding utf8
+    }
     "=== $Name finished with exit code $code at $(Get-Date -Format o)" | Out-File -FilePath $log -Append -Encoding utf8
     return $code
 }
@@ -28,11 +36,12 @@ function Invoke-Step([string]$Name, [string[]]$Arguments) {
 # Allow a stale installation to recover before enforcing the issue gate.
 Invoke-Step "ingest core feeds" @("ingest", "--wave", "1", "--start", $start, "--end", $end) | Out-Null
 Invoke-Step "ingest GeoNet catalog" @("ingest", "--wave", "2", "--only", "geonet.fdsn", "--start", $start, "--end", $end) | Out-Null
-if ((Invoke-Step "watchdog" @("watchdog")) -ne 0) {
+if ((Invoke-Step "watchdog" @("watchdog", "--as-of", $issueDay)) -ne 0) {
     "required feeds are stale, so no new card was written" | Out-File -FilePath $log -Append -Encoding utf8
     exit 2
 }
-if ((Invoke-Step "features" @("features")) -ne 0) { exit 1 }
-if ((Invoke-Step "mainshock" @("mainshock")) -ne 0) { exit 1 }
-if ((Invoke-Step "predict today" @("predict", "--start", $today, "--end", $end)) -ne 0) { exit 1 }
+if ((Invoke-Step "features" @("features", "--through", $issueDay)) -ne 0) { exit 1 }
+if ((Invoke-Step "mainshock" @("mainshock", "--reuse-sidecars")) -ne 0) { exit 1 }
+if ((Invoke-Step "predict today" @("predict", "--start", $today, "--end", $end, "--skip-existing")) -ne 0) { exit 1 }
+if ((Invoke-Step "score ledger" @("score")) -ne 0) { exit 1 }
 exit 0

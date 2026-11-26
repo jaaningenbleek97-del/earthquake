@@ -67,14 +67,19 @@ IDEAS = (
     ("etas_residual", "ETAS transformed-time residual shape", "Ogata 1988"),
     ("network_graph", "Successive-event network clustering and hubs", "Abe and Suzuki 2004; earthquake-network studies"),
     ("bath_gap", "Bath's-law aftershock magnitude gap", "Bath 1965; Helmstetter and Sornette 2003"),
-    ("southward_bz", "Southward IMF (Bz) strength/duration/integral/gated variants", "Davidson ACE/DSCOVR; Cataldi/Straser; swept 68 variants 2026-11 — negative"),
-    ("southward_bz_storm_state", "Southward-Bz onset as storm-state trigger (dBz/dt, sudden commencement, substorm/AE, coupling gating, lead-lag)", "Dungey reconnection; swept 24 variants 2026-11 — negative"),
     ("stochastic_background", "Stochastic-declustering background probability", "Zhuang, Ogata and Vere-Jones 2002"),
     ("moment_balance", "Seismic moment budget deficit and release concentration", "Ward 1998; moment-deficit studies"),
     ("inverse_omori", "Inverse-Omori foreshock acceleration", "Papazachos 1973; Helmstetter and Sornette 2003"),
     ("reversal_entropy", "Natural-time entropy change under time reversal", "Sarlis, Skordas and Varotsos 2018"),
 )
-IDEA_LABELS = {name: label for name, label, _source in IDEAS}
+# Standalone research sweeps documented outside the runnable idea-bench builders
+# so run_idea_bench never scores an empty unimplemented signal dictionary.
+STANDALONE_RESEARCH_SWEEPS = (
+    ("southward_bz", "Southward IMF (Bz) strength/duration/integral/gated variants", "Davidson ACE/DSCOVR; Cataldi/Straser; swept in scripts/research/bz_south_sweep.py"),
+    ("southward_bz_storm_state", "Southward-Bz onset and storm-intensification variants", "Dungey reconnection; swept in scripts/research/bz_south_storm_sweep.py"),
+    ("polar_sector_coupling", "Polar-motion stability x IMF sector transitions", "Buchanan DRIFT/OMNI motivation; swept in scripts/research/polar_sector_sweep.py"),
+)
+IDEA_LABELS = {name: label for name, label, _source in (*IDEAS, *STANDALONE_RESEARCH_SWEEPS)}
 
 
 def bench_path(root: Path | None = None) -> Path:
@@ -1736,7 +1741,7 @@ def _signals_for(idea: str, place: str, context: dict[str, Any]) -> dict[str, np
         return signals_inverse_omori(_events(catalog, start, n, floor), n)
     if idea == "reversal_entropy":
         return signals_reversal_entropy(_events(catalog, start, n, floor), n)
-    return {}
+    raise KeyError(f"Unknown runnable idea {idea!r}")
 
 
 def _save_idea(
