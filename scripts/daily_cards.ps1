@@ -42,6 +42,7 @@ if ((Invoke-Step "watchdog" @("watchdog", "--as-of", $issueDay)) -ne 0) {
 }
 if ((Invoke-Step "features" @("features", "--through", $issueDay)) -ne 0) { exit 1 }
 if ((Invoke-Step "mainshock" @("mainshock", "--reuse-sidecars")) -ne 0) { exit 1 }
+if ((Invoke-Step "mainshock v2" @("mainshock-v2")) -ne 0) { exit 1 }
 if ((Invoke-Step "predict today" @("predict", "--start", $today, "--end", $end, "--skip-existing")) -ne 0) { exit 1 }
 if ((Invoke-Step "score ledger" @("score")) -ne 0) { exit 1 }
 exit 0

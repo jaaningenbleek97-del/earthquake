@@ -156,6 +156,14 @@ def main(argv: list[str] | None = None) -> int:
         help="Refresh issued boxes, short horizons, and sealed calls while reusing cached research sidecars",
     )
 
+    ms_v2 = sub.add_parser(
+        "mainshock-v2",
+        help="Clean per-box log-odds v2 models (30d, 7d, 3d) side-by-side with v1; never overwrites v1",
+    )
+    ms_v2.add_argument("--train-end", default="2018-12-31")
+    ms_v2.add_argument("--holdout-start", default="2019-01-01")
+    ms_v2.add_argument("--no-seal", action="store_true", help="Benchmark only without appending today's v2 calls")
+
     after = sub.add_parser(
         "aftershock",
         help="Score the aftershock (ETAS) track on its own question; never issued p",
@@ -741,6 +749,18 @@ def main(argv: list[str] | None = None) -> int:
                 default=str,
             )
         )
+        return 0
+
+    if args.cmd == "mainshock-v2":
+        from eqpred.eval.mainshock_v2 import run_mainshock_v2
+
+        report = run_mainshock_v2(
+            train_end=args.train_end,
+            holdout_start=args.holdout_start,
+            seal_live=not args.no_seal,
+        )
+        print(report["note"])
+        print(json.dumps(report, indent=2, default=str))
         return 0
 
     if args.cmd == "aftershock":

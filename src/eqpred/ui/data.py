@@ -21,6 +21,7 @@ from eqpred.eval.horizon import HORIZON_DAYS
 from eqpred.eval.hunt import load_hunt, load_hunt_fresh, load_hunt_sequence
 from eqpred.eval.foreshock import foreshock_week_copy, load_foreshock
 from eqpred.eval.mainshock import FRESH_MODEL_ID, ISSUED_TARGETS, fresh_week_copy, load_mainshock
+from eqpred.eval.mainshock_v2 import load_mainshock_v2
 from eqpred.eval.waiting import catalog_wait, odd_box
 from eqpred.eval.probe import load_probe
 from eqpred.eval.promote import load_promote
@@ -313,6 +314,7 @@ def snapshot(root: Path | None = None) -> dict:
         heads.append({"label": label, **stats})
 
     mainshock = _with_catalog_wait(load_mainshock(root), root)
+    mainshock_v2 = load_mainshock_v2(root)
     foreshock = load_foreshock(root)
     honesty = fresh_week_copy(mainshock)
     precursor = foreshock_week_copy(foreshock)
@@ -409,6 +411,7 @@ def snapshot(root: Path | None = None) -> dict:
         "backtest": load_backtest(root),
         "brain": load_brain(root),
         "mainshock": mainshock,
+        "mainshock_v2": mainshock_v2,
         "aftershock": load_aftershock(root),
         "csep": load_csep(root),
         "foreshock": foreshock,

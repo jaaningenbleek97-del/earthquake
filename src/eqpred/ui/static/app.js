@@ -1355,6 +1355,23 @@ function renderSavedCalls(pack) {
     return;
   }
   const byRegion = pack?.by_region || [];
+  const v2Pack = state.snap?.mainshock_v2;
+  const v2Rows = ["30", "7", "3"].flatMap((h) => (v2Pack?.horizons?.[h]?.regions || []));
+  const v2Html = v2Rows.length
+    ? `<article class="card"><h3>Version 2 clean per-box models vs Version 1 (2019+ later-year checks)</h3><p class="hint">Version 2 uses the stricter aftershock filter, removes planetary/weather clocks, fits each place separately in log-odds, and stays on the usual rate whenever validation checks do not improve.</p><div class="table-wrap"><table>
+      <thead><tr><th>Window</th><th>Place</th><th>Mode (shrink)</th><th>Today v2</th><th>Usual rate</th><th>v2 / Usual Brier</th><th>v2 Info gain</th><th>v1 Info gain</th></tr></thead>
+      <tbody>${v2Rows.map((r) => `<tr>
+        <td>${r.horizon_days} days · M≥${r.magnitude_min}</td>
+        <td>${r.label}</td>
+        <td>${r.shrink > 0 ? `${r.mode} (${num(r.shrink, 2)})` : "stays on usual rate"}</td>
+        <td>${r.today?.chance_plain || "—"}</td>
+        <td>${r.today?.climatology_chance_plain || "—"}</td>
+        <td>${r.brier == null ? "—" : `${num(r.brier, 4)} / ${num(r.climatology_brier, 4)}`}</td>
+        <td>${r.information_gain_daily == null ? "—" : `${r.information_gain_daily >= 0 ? "+" : ""}${num(r.information_gain_daily, 4)}`}</td>
+        <td>${r.v1_information_gain == null ? (r.v1_brier == null ? "—" : `Brier ${num(r.v1_brier, 4)}`) : `${r.v1_information_gain >= 0 ? "+" : ""}${num(r.v1_information_gain, 4)}`}</td>
+      </tr>`).join("")}</tbody>
+    </table></div></article>`
+    : "";
   const scoreHtml = byRegion.length
     ? `<article class="card"><h3>Prospective score by card and place</h3><p class="hint">Only calls written on time count here. Lower Brier error is better; positive information gain beats the usual rate.</p><div class="table-wrap"><table>
       <thead><tr><th>Card</th><th>Place</th><th>Window</th><th>Closed</th><th>Waiting</th><th>Hits</th><th>Mean estimate</th><th>Usual rate</th><th>Brier / Usual</th><th>Info gain</th></tr></thead>
@@ -1380,7 +1397,7 @@ function renderSavedCalls(pack) {
       days[days.length - 1].rows.push(row);
     }
   }
-  out.innerHTML = scoreHtml + days.map((group) => {
+  out.innerHTML = v2Html + scoreHtml + days.map((group) => {
     const body = group.rows.map((row) => `<tr>
       <td>${row.model}</td>
       <td>${row.label}</td>

@@ -667,6 +667,8 @@ def saved_model_name(model_id: str, horizon: int) -> str:
         return "Working 30-day"
     if mid == "open.3d":
         return "3-day card"
+    if mid.startswith("v2."):
+        return f"Clean v2 ({horizon}-day)"
     if mid.startswith("card."):
         return f"{horizon}-day card"
     return mid or "Saved call"
@@ -688,7 +690,7 @@ def saved_call_rows(quakes: pd.DataFrame | None = None, root: Path | None = None
         if len(observed):
             catalog_end = observed.max()
     prepared: list[dict[str, Any]] = []
-    groups: dict[tuple[str, float, int], list[int]] = {}
+    groups: dict[tuple[str, float, int, int], list[int]] = {}
     for entry in entries:
         region = str(entry.get("region") or "")
         horizon = int(entry.get("horizon_days") or 0)
@@ -696,10 +698,11 @@ def saved_call_rows(quakes: pd.DataFrame | None = None, root: Path | None = None
         mag = entry.get("magnitude_min")
         if not region or horizon <= 0 or not issue or mag is None:
             continue
-        groups.setdefault((region, float(mag), horizon), []).append(len(prepared))
+        lv = 2 if str(entry.get("model_id") or "").startswith("v2.") else 1
+        groups.setdefault((region, float(mag), horizon, lv), []).append(len(prepared))
         prepared.append(entry)
     closed_hit: dict[int, bool | None] = {}
-    for (region, mag, horizon), idxs in groups.items():
+    for (region, mag, horizon, lv), idxs in groups.items():
         if region not in REGIONS or catalog_end is None:
             for idx in idxs:
                 closed_hit[idx] = None
@@ -707,7 +710,7 @@ def saved_call_rows(quakes: pd.DataFrame | None = None, root: Path | None = None
         days = pd.DatetimeIndex(
             [pd.Timestamp(str(prepared[idx]["issue_day"])[:10], tz="UTC") for idx in idxs]
         )
-        hits = fresh_hits(quakes, REGIONS[region], mag, days, horizon, label_version=1)
+        hits = fresh_hits(quakes, REGIONS[region], mag, days, horizon, label_version=lv)
         for idx, hit in zip(idxs, hits, strict=True):
             issue = pd.Timestamp(str(prepared[idx]["issue_day"])[:10], tz="UTC")
             if catalog_end < issue + pd.Timedelta(days=horizon):
