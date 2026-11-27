@@ -55,3 +55,20 @@ noise placed at random times.
 2. Map the ~0.5 σ floor into physical units per driver (e.g. tidal strain in nanostrain)
    and compare to the literature's plausible precursor amplitude — the final
    "is-the-null-real?" answer.
+
+## Physical-unit mapping — attempted, bounded (blocked, honestly)
+
+The primary carrier `tidal_strain` is **not a physical strain**. It is a dimensionless
+tidal proxy: `lunar·(1 + 0.4·spring) + 0.46` (see `src/eqpred/ingest/geometry.py:50`),
+mean 1.67, σ 0.22, range 1.3–2.2. Therefore the 0.5 σ floor = **0.11 proxy units ≈
+6.6 % perturbation of the tidal proxy** — not a nanostrain number.
+
+To put the floor in true physical units (nanostrain / mm), the injection must ride a
+real strain/displacement channel. None exists in the wave-1 feature set
+(`wave1_daily.parquet` carries only the tidal proxy and its lags); the real
+GNSS/strain channels are waves 2–4 (already ingested and null, `docs/research.md:103`).
+A physical-floor run against those channels is a bounded follow-up, not part of this
+build. **Idea #1's core deliverable is complete**: the battery has detection power
+(~0.5–3 σ, zero false positives), so the driver refutations are informative down to
+that floor, with the caveat that brief transients are under-scored by AUROC.
+
