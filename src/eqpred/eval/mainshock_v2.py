@@ -98,6 +98,7 @@ PHYSICS_CORE_FAMILIES = frozenset(
         "crust_coulomb_lurr",
         "crust_amr",
         "crust_natural_time",
+        "crust_slab_coupling",
         "geodesy_gnss",
         "tides_coulomb",
         "ocean_hydro_loading",
@@ -179,6 +180,8 @@ def v2_family(col: str) -> str:
         return "crust_amr"
     if base.startswith("crust_nt_"):
         return "crust_natural_time"
+    if base.startswith("crust_slab_"):
+        return "crust_slab_coupling"
     if base.startswith(("gnss", "roti", "insar")):
         return "geodesy_gnss"
     if base.startswith(("coulomb_", "tidal_", "tide_", "lunar_", "near_new")):

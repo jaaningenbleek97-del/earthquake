@@ -183,7 +183,7 @@ def test_all_runnable_ideas_have_signal_builders_and_unknown_raises():
     from eqpred.eval.idea_bench import IDEAS, STANDALONE_RESEARCH_SWEEPS, _signals_for
     from eqpred.models.etas import EtasParams
 
-    assert len(IDEAS) == 30
+    assert len(IDEAS) == 33
     standalone_names = {name for name, _l, _s in STANDALONE_RESEARCH_SWEEPS}
     assert {"southward_bz", "southward_bz_storm_state"}.issubset(standalone_names)
     assert standalone_names.isdisjoint({name for name, _l, _s in IDEAS})

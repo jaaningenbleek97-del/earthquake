@@ -35,7 +35,7 @@ def test_crust_physics_is_strictly_prefix_invariant_and_obeys_available_at():
             "magnitude": mags,
             "lat": -32.0 + rng.uniform(-2.0, 2.0, n_ev),
             "lon": -178.0 + rng.uniform(-1.0, 1.0, n_ev),
-            "depth_km": rng.uniform(10.0, 50.0, n_ev),
+            "depth_km": rng.uniform(10.0, 200.0, n_ev),
         }
     )
 
@@ -48,6 +48,9 @@ def test_crust_physics_is_strictly_prefix_invariant_and_obeys_available_at():
 
     check_cols = [c for c in full_df.columns if c != "issue_time" and "kermadec" in c]
     assert check_cols
+    assert "crust_slab_pulse_90d_lag180_kermadec" in check_cols
+    assert "crust_slab_deep_shallow_90d_kermadec" in check_cols
+    assert np.isfinite(part_df["crust_slab_deep_shallow_90d_kermadec"]).any()
     for col in check_cols:
         a = full_df[col].to_numpy(dtype=float)[:cut]
         b = part_df[col].to_numpy(dtype=float)

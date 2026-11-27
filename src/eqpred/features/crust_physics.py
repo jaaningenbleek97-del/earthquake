@@ -32,6 +32,7 @@ from eqpred.eval.idea_bench import (
     _events,
     _last_n_mean,
     _segment_increments,
+    _shift,
     _trailing,
     kappa1,
     tide_potential,
@@ -247,6 +248,29 @@ def crust_physics_frame(
         nt = _natural_time_series(ev, n)
         cols[f"crust_nt_k1_40_{place}"] = nt["k1_40"]
         cols[f"crust_nt_crit_100_{place}"] = nt["crit_100"]
+
+        # 4. Causal Deep Intraslab Coupling (depth >= 70 km)
+        slab_names = (
+            f"crust_slab_ben_ratio_90d_{place}",
+            f"crust_slab_ben_ratio_365d_{place}",
+            f"crust_slab_deep_shallow_90d_{place}",
+            f"crust_slab_pulse_90d_lag180_{place}",
+        )
+        deep = ev["depth"] >= 70.0
+        if int(deep.sum()) >= 40:
+            shallow = ~deep
+            ben_slab = 10.0 ** (0.75 * np.clip(m - floor, 0.0, 6.0))
+            deep_b = _daily_sum(known, np.where(deep, ben_slab, 0.0), n)
+            shallow_b = _daily_sum(known, np.where(shallow, ben_slab, 0.0), n)
+            base_deep = _trailing(deep_b, 1826) / 1826.0
+            ratio_90 = np.log(((_trailing(deep_b, 90) / 90.0) + 1e-4) / (base_deep + 1e-4))
+            cols[slab_names[0]] = ratio_90
+            cols[slab_names[1]] = np.log(((_trailing(deep_b, 365) / 365.0) + 1e-4) / (base_deep + 1e-4))
+            cols[slab_names[2]] = np.log((_trailing(deep_b, 90) + 1.0) / (_trailing(shallow_b, 90) + 1.0))
+            cols[slab_names[3]] = _shift(ratio_90, 180)
+        else:
+            for name in slab_names:
+                cols[name] = np.full(n, np.nan)
 
     return pd.concat([out, pd.DataFrame(cols)], axis=1)
 

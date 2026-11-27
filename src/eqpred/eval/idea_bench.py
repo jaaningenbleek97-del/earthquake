@@ -22,7 +22,7 @@ from eqpred.eval.honest import week_mask
 from eqpred.eval.separate_scores import LABELS, split_windows
 from eqpred.eval.strategy_desk import STRATEGIES, TAPE_FOR_LABEL, load_tape
 from eqpred.paths import data_dir, model_dir
-from eqpred.regions import REGIONS, in_bbox
+from eqpred.regions import REGIONS, in_bbox, region_centroid_lat, region_centroid_lon
 from eqpred.safe_io import write_json
 from eqpred.stamp import parse_utc
 
@@ -71,6 +71,9 @@ IDEAS = (
     ("moment_balance", "Seismic moment budget deficit and release concentration", "Ward 1998; moment-deficit studies"),
     ("inverse_omori", "Inverse-Omori foreshock acceleration", "Papazachos 1973; Helmstetter and Sornette 2003"),
     ("reversal_entropy", "Natural-time entropy change under time reversal", "Sarlis, Skordas and Varotsos 2018"),
+    ("slab_coupling", "Deep intraslab Benioff strain transfer to the locked zone", "Mogi 1973; Lay et al. 2012; Bouchon et al. 2016"),
+    ("tele_trigger", "Global teleseismic surface-wave dynamic strain conditioning", "Pollitz et al. 2012; Brodsky and van der Elst 2014"),
+    ("mjo_loading", "Madden-Julian Oscillation atmospheric and ocean-mass loading", "BOM MJO 1974-2026; Madden and Julian 1994; Hsu et al. 2021"),
 )
 # Standalone research sweeps documented outside the runnable idea-bench builders
 # so run_idea_bench never scores an empty unimplemented signal dictionary.
@@ -1553,6 +1556,121 @@ def signals_reversal_entropy(ev: dict[str, np.ndarray], n: int) -> dict[str, np.
     return out
 
 
+# --- 31. deep intraslab Benioff strain transfer ------------------------------
+
+
+def signals_slab_coupling(ev: dict[str, np.ndarray], n: int, floor: float) -> dict[str, np.ndarray]:
+    """Deep/intermediate intraslab Benioff strain flux vs shallow locked-zone release."""
+    out: dict[str, np.ndarray] = {}
+    m, known, depth = ev["mag"], ev["known"], ev["depth"]
+    if len(m) < 80:
+        return out
+    deep = depth >= 70.0
+    shallow = depth < 70.0
+    benioff = 10.0 ** (0.75 * np.clip(m - floor, 0.0, 6.0))
+    deep_b = _daily_sum(known, np.where(deep, benioff, 0.0), n)
+    shallow_b = _daily_sum(known, np.where(shallow, benioff, 0.0), n)
+    deep_c = _daily_sum(known, np.where(deep, 1.0, 0.0), n)
+    base_deep = _trailing(deep_b, 1826) / 1826.0
+    base_cnt = _trailing(deep_c, 1826) / 1826.0
+    for width in (90, 365):
+        out[f"deep slab Benioff ratio, {width} days vs 5 years"] = np.log(
+            ((_trailing(deep_b, width) / width) + 1e-4) / (base_deep + 1e-4)
+        )
+        out[f"deep-to-shallow Benioff ratio, {width} days"] = np.log(
+            (_trailing(deep_b, width) + 1.0) / (_trailing(shallow_b, width) + 1.0)
+        )
+        out[f"deep slab count ratio, {width} days vs 5 years"] = np.log(
+            ((_trailing(deep_c, width) / width) + 1e-4) / (base_cnt + 1e-4)
+        )
+    pulse_90 = np.log(((_trailing(deep_b, 90) / 90.0) + 1e-4) / (base_deep + 1e-4))
+    for lag in (90, 180):
+        out[f"deep slab Benioff pulse, 90 days lagged {lag} days"] = _shift(pulse_90, lag)
+    return out
+
+
+# --- 32. teleseismic surface-wave dynamic strain conditioning ----------------
+
+
+def signals_tele_trigger(global_ev: dict[str, np.ndarray], place: str, n: int) -> dict[str, np.ndarray]:
+    """Out-of-box teleseismic surface-wave dynamic strain arriving from distant large quakes."""
+    out: dict[str, np.ndarray] = {}
+    if not global_ev or len(global_ev["t"]) < 50:
+        return out
+    m, lat, lon, known = global_ev["mag"], global_ev["lat"], global_ev["lon"], global_ev["known"]
+    if place == "global":
+        flux = np.where(m >= 7.0, 10.0 ** (0.75 * np.clip(m - 7.0, 0.0, 3.0)), 0.0)
+        big_remote = np.where(m >= 7.5, 1.0, 0.0)
+    else:
+        region = REGIONS[place]
+        dist_km = haversine_km(region_centroid_lon(region), region_centroid_lat(region), lon, lat)
+        remote = dist_km >= 500.0
+        flux = np.where(
+            remote,
+            (10.0 ** (0.75 * np.clip(m - 6.5, 0.0, 3.5))) / np.maximum(dist_km / 1000.0, 0.5) ** 1.66,
+            0.0,
+        )
+        big_remote = np.where(remote & (m >= 7.0), 1.0, 0.0)
+    daily_flux = _daily_sum(known, flux, n)
+    daily_big = _daily_sum(known, big_remote, n)
+    base_flux = _trailing(daily_flux, 1826) / 1826.0
+    for width in (7, 30, 90):
+        trail = _trailing(daily_flux, width)
+        out[f"teleseismic wave strain, {width} days"] = np.log1p(np.maximum(trail, 0.0))
+        out[f"teleseismic wave strain ratio, {width} days vs 5 years"] = np.log(
+            ((trail / width) + 1e-4) / (base_flux + 1e-4)
+        )
+    for width in (30, 90):
+        out[f"remote M7+ count, {width} days"] = _trailing(daily_big, width)
+    return out
+
+
+# --- 33. MJO atmospheric and ocean-mass loading ------------------------------
+
+
+def signals_mjo_loading(root: Path | None, days: pd.DatetimeIndex) -> dict[str, np.ndarray]:
+    """Causal Madden-Julian Oscillation amplitude, phase displacement speed, and RMM1/RMM2 loading."""
+    from eqpred.ingest.run import latest_raw
+
+    out: dict[str, np.ndarray] = {}
+    try:
+        mjo = latest_raw("bom.mjo", root)
+    except FileNotFoundError:
+        return out
+    if mjo is None or mjo.empty:
+        return out
+    needed = {"observed_at", "climate_mjo_amp", "climate_mjo_rmm1", "climate_mjo_rmm2"}
+    if not needed.issubset(mjo.columns):
+        return out
+    work = mjo.copy()
+    obs = parse_utc(work["observed_at"])
+    avail = parse_utc(work["available_at"]) if "available_at" in work.columns else obs + pd.Timedelta(days=3)
+    work = work.assign(_avail=avail).dropna(subset=["_avail", "climate_mjo_amp", "climate_mjo_rmm1", "climate_mjo_rmm2"])
+    if work.empty:
+        return out
+    work = work.sort_values("_avail")
+    n = len(days)
+    seen = ((work["_avail"] - days[0]) / pd.Timedelta(days=1)).to_numpy(dtype=float)
+    known = np.clip(np.maximum.accumulate(np.floor(seen).astype(np.int64) + 1), 0, n)
+    amp_raw = pd.to_numeric(work["climate_mjo_amp"], errors="coerce").to_numpy(dtype=float)
+    rmm1_raw = pd.to_numeric(work["climate_mjo_rmm1"], errors="coerce").to_numpy(dtype=float)
+    rmm2_raw = pd.to_numeric(work["climate_mjo_rmm2"], errors="coerce").to_numpy(dtype=float)
+    amp = _at_mornings(known, amp_raw, n)
+    rmm1 = _at_mornings(known, rmm1_raw, n)
+    rmm2 = _at_mornings(known, rmm2_raw, n)
+    vel = np.hypot(rmm1 - _shift(rmm1, 1), rmm2 - _shift(rmm2, 1))
+    out["MJO amplitude, 15-day mean"] = pd.Series(amp).rolling(15, min_periods=10).mean().to_numpy()
+    out["MJO amplitude, 60-day mean"] = pd.Series(amp).rolling(60, min_periods=40).mean().to_numpy()
+    out["MJO energy, 30-day vs 3-year"] = (
+        pd.Series(amp * amp).rolling(30, min_periods=20).mean().to_numpy()
+        - pd.Series(amp * amp).rolling(1095, min_periods=365).mean().to_numpy()
+    )
+    out["MJO West-Pacific RMM1, 30-day mean"] = pd.Series(rmm1).rolling(30, min_periods=20).mean().to_numpy()
+    out["MJO West-Pacific RMM2, 30-day mean"] = pd.Series(rmm2).rolling(30, min_periods=20).mean().to_numpy()
+    out["MJO phase speed, 15-day mean"] = pd.Series(vel).rolling(15, min_periods=10).mean().to_numpy()
+    return out
+
+
 # --- shared test ---------------------------------------------------------------
 
 
@@ -1741,6 +1859,12 @@ def _signals_for(idea: str, place: str, context: dict[str, Any]) -> dict[str, np
         return signals_inverse_omori(_events(catalog, start, n, floor), n)
     if idea == "reversal_entropy":
         return signals_reversal_entropy(_events(catalog, start, n, floor), n)
+    if idea == "slab_coupling":
+        return signals_slab_coupling(_events(catalog, start, n, floor), n, floor)
+    if idea == "tele_trigger":
+        return signals_tele_trigger(context["global_usgs_m65"], place, n)
+    if idea == "mjo_loading":
+        return context["mjo"]
     raise KeyError(f"Unknown runnable idea {idea!r}")
 
 
@@ -1892,6 +2016,8 @@ def run_idea_bench(root: Path | None = None, ideas: tuple[str, ...] | None = Non
         "wobble": signals_polar_wobble(root, days) if "polar_wobble" in wanted else {},
         "volcano": signals_volcano_magmatic(root, days) if "volcano_magmatic" in wanted else {},
         "cmt": cmt if "rake_regime" in wanted else pd.DataFrame(),
+        "global_usgs_m65": _events(catalogs["usgs"], start, n, 6.5) if "tele_trigger" in wanted else None,
+        "mjo": signals_mjo_loading(root, days) if "mjo_loading" in wanted else {},
     }
     catalog_end = days[-1]
     mask_cache = {h: _masks(days, h, catalog_end) for h in HORIZONS}

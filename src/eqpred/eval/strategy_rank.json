@@ -279,11 +279,20 @@
       "rank": 35
     },
     {
+      "strategy": "idea_slab_coupling",
+      "label": "Deep intraslab Benioff strain transfer to the locked zone",
+      "mean_later_information_gain": -0.0009,
+      "cards": 16,
+      "kind": "idea",
+      "source": "Mogi 1973; Lay et al. 2012; Bouchon et al. 2016",
+      "rank": 36
+    },
+    {
       "strategy": "group_spread",
       "label": "Groups disagree",
       "mean_later_information_gain": -0.001,
       "cards": 16,
-      "rank": 36
+      "rank": 37
     },
     {
       "strategy": "idea_fractal_entropy",
@@ -292,7 +301,7 @@
       "cards": 16,
       "kind": "idea",
       "source": "Kiyashchenko 2003; Murase 2003",
-      "rank": 37
+      "rank": 38
     },
     {
       "strategy": "idea_etas_residual",
@@ -301,7 +310,7 @@
       "cards": 16,
       "kind": "idea",
       "source": "Ogata 1988",
-      "rank": 38
+      "rank": 39
     },
     {
       "strategy": "idea_bpositive",
@@ -310,7 +319,7 @@
       "cards": 16,
       "kind": "idea",
       "source": "Gulia and Wiemer 2019; van der Elst 2021",
-      "rank": 39
+      "rank": 40
     },
     {
       "strategy": "idea_rake_regime",
@@ -319,7 +328,16 @@
       "cards": 16,
       "kind": "idea",
       "source": "Global CMT 1976-2026; Wang and Diao 2005",
-      "rank": 40
+      "rank": 41
+    },
+    {
+      "strategy": "idea_mjo_loading",
+      "label": "Madden-Julian Oscillation atmospheric and ocean-mass loading",
+      "mean_later_information_gain": -0.0011,
+      "cards": 16,
+      "kind": "idea",
+      "source": "BOM MJO 1974-2026; Madden and Julian 1994; Hsu et al. 2021",
+      "rank": 42
     },
     {
       "strategy": "idea_pattern_informatics",
@@ -328,35 +346,44 @@
       "cards": 16,
       "kind": "idea",
       "source": "Rundle and Tiampo 2002; Holliday 2005",
-      "rank": 41
+      "rank": 43
     },
     {
       "strategy": "alarm_14_40",
       "label": "14-day alarm, top 40%",
       "mean_later_information_gain": -0.0014,
       "cards": 16,
-      "rank": 42
+      "rank": 44
     },
     {
       "strategy": "cross_lead",
       "label": "Neighbor fault leads",
       "mean_later_information_gain": -0.0014,
       "cards": 16,
-      "rank": 43
+      "rank": 45
     },
     {
       "strategy": "peer_sum",
       "label": "Sum of the other places",
       "mean_later_information_gain": -0.0015,
       "cards": 16,
-      "rank": 44
+      "rank": 46
+    },
+    {
+      "strategy": "idea_tele_trigger",
+      "label": "Global teleseismic surface-wave dynamic strain conditioning",
+      "mean_later_information_gain": -0.0015,
+      "cards": 16,
+      "kind": "idea",
+      "source": "Pollitz et al. 2012; Brodsky and van der Elst 2014",
+      "rank": 47
     },
     {
       "strategy": "crest",
       "label": "Crest only",
       "mean_later_information_gain": -0.0016,
       "cards": 16,
-      "rank": 45
+      "rank": 48
     },
     {
       "strategy": "idea_coalescence",
@@ -365,7 +392,7 @@
       "cards": 16,
       "kind": "idea",
       "source": "Ben-Zion and Zaliapin 2020",
-      "rank": 46
+      "rank": 49
     },
     {
       "strategy": "idea_volcano_magmatic",
@@ -374,7 +401,7 @@
       "cards": 16,
       "kind": "idea",
       "source": "Smithsonian GVP 1964-2026; Linde and Sacks 1998",
-      "rank": 47
+      "rank": 50
     },
     {
       "strategy": "idea_network_graph",
@@ -383,14 +410,14 @@
       "cards": 16,
       "kind": "idea",
       "source": "Abe and Suzuki 2004; earthquake-network studies",
-      "rank": 48
+      "rank": 51
     },
     {
       "strategy": "solar_high",
       "label": "Sun is loud",
       "mean_later_information_gain": -0.0018,
       "cards": 16,
-      "rank": 49
+      "rank": 52
     },
     {
       "strategy": "idea_tidal",
@@ -399,7 +426,7 @@
       "cards": 16,
       "kind": "idea",
       "source": "Ide, Yabe and Tanaka 2016; Yin LURR",
-      "rank": 50
+      "rank": 53
     },
     {
       "strategy": "idea_earth_rotation",
@@ -408,7 +435,7 @@
       "cards": 16,
       "kind": "idea",
       "source": "Bendick and Bilham 2017",
-      "rank": 51
+      "rank": 54
     },
     {
       "strategy": "idea_burstiness",
@@ -417,14 +444,14 @@
       "cards": 16,
       "kind": "idea",
       "source": "Goh and Barabasi 2008; Molchan 2005",
-      "rank": 52
+      "rank": 55
     },
     {
       "strategy": "veto",
       "label": "A down group cancels",
       "mean_later_information_gain": -0.0021,
       "cards": 16,
-      "rank": 53
+      "rank": 56
     },
     {
       "strategy": "idea_hedge_expert",
@@ -433,14 +460,14 @@
       "cards": 12,
       "kind": "idea",
       "source": "Vovk 1990; Cesa-Bianchi 2006",
-      "rank": 54
+      "rank": 57
     },
     {
       "strategy": "online_trust",
       "label": "Trust earned last quarter",
       "mean_later_information_gain": -0.0022,
       "cards": 16,
-      "rank": 55
+      "rank": 58
     },
     {
       "strategy": "idea_reversal_entropy",
@@ -449,98 +476,98 @@
       "cards": 16,
       "kind": "idea",
       "source": "Sarlis, Skordas and Varotsos 2018",
-      "rank": 56
+      "rank": 59
     },
     {
       "strategy": "alarm_14_30",
       "label": "14-day alarm, top 30%",
       "mean_later_information_gain": -0.0023,
       "cards": 16,
-      "rank": 57
+      "rank": 60
     },
     {
       "strategy": "jump",
       "label": "Sudden jump",
       "mean_later_information_gain": -0.0027,
       "cards": 16,
-      "rank": 58
+      "rank": 61
     },
     {
       "strategy": "slowslip_high",
       "label": "Slow slip is high",
       "mean_later_information_gain": -0.0038,
       "cards": 16,
-      "rank": 59
+      "rank": 62
     },
     {
       "strategy": "cross_horizon",
       "label": "Short window must agree",
       "mean_later_information_gain": -0.0039,
       "cards": 16,
-      "rank": 60
+      "rank": 63
     },
     {
       "strategy": "believer",
       "label": "Only trust a louder call",
       "mean_later_information_gain": -0.0041,
       "cards": 16,
-      "rank": 61
+      "rank": 64
     },
     {
       "strategy": "alarm_rarity",
       "label": "Alarm plus rarity",
       "mean_later_information_gain": -0.0051,
       "cards": 16,
-      "rank": 62
+      "rank": 65
     },
     {
       "strategy": "markov",
       "label": "Previous window",
       "mean_later_information_gain": -0.0057,
       "cards": 16,
-      "rank": 63
+      "rank": 66
     },
     {
       "strategy": "after_quiet",
       "label": "After a quiet window",
       "mean_later_information_gain": -0.0058,
       "cards": 16,
-      "rank": 64
+      "rank": 67
     },
     {
       "strategy": "residual_alarm",
       "label": "Gap above the usual rate",
       "mean_later_information_gain": -0.0059,
       "cards": 16,
-      "rank": 65
+      "rank": 68
     },
     {
       "strategy": "alarm",
       "label": "Alarm, then size",
       "mean_later_information_gain": -0.006,
       "cards": 16,
-      "rank": 66
+      "rank": 69
     },
     {
       "strategy": "tide_gate",
       "label": "Tide must agree",
       "mean_later_information_gain": -0.006,
       "cards": 16,
-      "rank": 67
+      "rank": 70
     },
     {
       "strategy": "peer_outcome",
       "label": "Neighbor already shook",
       "mean_later_information_gain": -0.0062,
       "cards": 16,
-      "rank": 68
+      "rank": 71
     },
     {
       "strategy": "four_linear",
       "label": "Four old measurements",
       "mean_later_information_gain": -0.0064,
       "cards": 16,
-      "rank": 69
+      "rank": 72
     },
     {
       "strategy": "idea_crowd",
@@ -549,210 +576,210 @@
       "cards": 12,
       "kind": "idea",
       "source": "Stacked ensemble",
-      "rank": 70
+      "rank": 73
     },
     {
       "strategy": "weekday",
       "label": "Weekday",
       "mean_later_information_gain": -0.0071,
       "cards": 16,
-      "rank": 71
+      "rank": 74
     },
     {
       "strategy": "one_group",
       "label": "One best group",
       "mean_later_information_gain": -0.0073,
       "cards": 16,
-      "rank": 72
+      "rank": 75
     },
     {
       "strategy": "trailing_rank",
       "label": "Hot versus its own month",
       "mean_later_information_gain": -0.0074,
       "cards": 16,
-      "rank": 73
+      "rank": 76
     },
     {
       "strategy": "solar_phase",
       "label": "Solar-cycle season",
       "mean_later_information_gain": -0.0074,
       "cards": 16,
-      "rank": 74
+      "rank": 77
     },
     {
       "strategy": "lunar",
       "label": "Lunar phase",
       "mean_later_information_gain": -0.0076,
       "cards": 16,
-      "rank": 75
+      "rank": 78
     },
     {
       "strategy": "stack_hot",
       "label": "Three windows agree",
       "mean_later_information_gain": -0.0085,
       "cards": 16,
-      "rank": 76
+      "rank": 79
     },
     {
       "strategy": "rarity_3_200",
       "label": "3-day rarity",
       "mean_later_information_gain": -0.0098,
       "cards": 16,
-      "rank": 77
+      "rank": 80
     },
     {
       "strategy": "contradict",
       "label": "Model and groups disagree",
       "mean_later_information_gain": -0.0105,
       "cards": 16,
-      "rank": 78
+      "rank": 81
     },
     {
       "strategy": "equity",
       "label": "Only while skill is up",
       "mean_later_information_gain": -0.0107,
       "cards": 16,
-      "rank": 79
+      "rank": 82
     },
     {
       "strategy": "run3",
       "label": "Three loud days",
       "mean_later_information_gain": -0.0114,
       "cards": 16,
-      "rank": 80
+      "rank": 83
     },
     {
       "strategy": "month_rate",
       "label": "Calendar month",
       "mean_later_information_gain": -0.012,
       "cards": 16,
-      "rank": 81
+      "rank": 84
     },
     {
       "strategy": "bin",
       "label": "Bin map",
       "mean_later_information_gain": -0.0123,
       "cards": 16,
-      "rank": 82
+      "rank": 85
     },
     {
       "strategy": "online_decile",
       "label": "Recent score levels",
       "mean_later_information_gain": -0.0138,
       "cards": 16,
-      "rank": 83
+      "rank": 86
     },
     {
       "strategy": "rarity",
       "label": "Rarity sets the rules",
       "mean_later_information_gain": -0.0155,
       "cards": 16,
-      "rank": 84
+      "rank": 87
     },
     {
       "strategy": "shrink",
       "label": "Shrink the move",
       "mean_later_information_gain": -0.0173,
       "cards": 16,
-      "rank": 85
+      "rank": 88
     },
     {
       "strategy": "contrarian",
       "label": "Trust it after a bad year",
       "mean_later_information_gain": -0.0227,
       "cards": 16,
-      "rank": 86
+      "rank": 89
     },
     {
       "strategy": "odds",
       "label": "Odds, not points",
       "mean_later_information_gain": -0.0231,
       "cards": 16,
-      "rank": 87
+      "rank": 90
     },
     {
       "strategy": "two_sided",
       "label": "Both tails",
       "mean_later_information_gain": -0.0255,
       "cards": 16,
-      "rank": 88
+      "rank": 91
     },
     {
       "strategy": "skeptic",
       "label": "Only trust a quieter call",
       "mean_later_information_gain": -0.0293,
       "cards": 16,
-      "rank": 89
+      "rank": 92
     },
     {
       "strategy": "deadzone",
       "label": "Ignore a near miss",
       "mean_later_information_gain": -0.0327,
       "cards": 16,
-      "rank": 90
+      "rank": 93
     },
     {
       "strategy": "stay",
       "label": "Stay home",
       "mean_later_information_gain": -0.0333,
       "cards": 16,
-      "rank": 91
+      "rank": 94
     },
     {
       "strategy": "current",
       "label": "Current card",
       "mean_later_information_gain": -0.0334,
       "cards": 16,
-      "rank": 92
+      "rank": 95
     },
     {
       "strategy": "leftover",
       "label": "Only the leftover",
       "mean_later_information_gain": -0.0334,
       "cards": 16,
-      "rank": 93
+      "rank": 96
     },
     {
       "strategy": "cost3",
       "label": "Misses count triple",
       "mean_later_information_gain": -0.0342,
       "cards": 16,
-      "rank": 94
+      "rank": 97
     },
     {
       "strategy": "pattern8",
       "label": "Eight sign patterns",
       "mean_later_information_gain": -0.0351,
       "cards": 16,
-      "rank": 95
+      "rank": 98
     },
     {
       "strategy": "agree",
       "label": "Agree or stay",
       "mean_later_information_gain": -0.0677,
       "cards": 16,
-      "rank": 96
+      "rank": 99
     },
     {
       "strategy": "earned",
       "label": "Earned cap",
       "mean_later_information_gain": -0.0679,
       "cards": 16,
-      "rank": 97
+      "rank": 100
     },
     {
       "strategy": "compound",
       "label": "Stack the one-day chance",
       "mean_later_information_gain": -0.3169,
       "cards": 16,
-      "rank": 98
+      "rank": 101
     },
     {
       "strategy": "matched",
       "label": "Matched mornings",
       "mean_later_information_gain": -0.5216,
       "cards": 16,
-      "rank": 99
+      "rank": 102
     }
   ],
   "note": "Already tried. Do not score these rules again as if they were new. Add a new name only for a rule that is not on this list."
