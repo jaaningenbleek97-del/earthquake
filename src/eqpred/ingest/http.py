@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -14,6 +15,8 @@ from uuid import uuid4
 
 URS_HOST = "urs.earthdata.nasa.gov"
 USER_AGENT = "eqpred/0.1 (earthquake prediction lab)"
+RETRY_DELAYS: tuple[float, ...] = (2.0, 5.0)
+RETRYABLE_HTTP_CODES = frozenset({408, 429, 500, 502, 503, 504})
 
 
 def _looks_like_html(data: bytes) -> bool:
@@ -150,13 +153,24 @@ def fetch_bytes(
     else:
         body = urlencode(data, doseq=True).encode()
     req = urllib.request.Request(url, data=body, headers={"User-Agent": USER_AGENT})
-    try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
-            return resp.read()
-    except urllib.error.HTTPError as exc:
-        raise RuntimeError(f"GET {url} failed: HTTP {exc.code}") from exc
-    except (urllib.error.URLError, OSError, TimeoutError) as exc:
-        raise RuntimeError(f"GET {url} failed: {exc}") from exc
+    attempts = len(RETRY_DELAYS) + 1
+    for attempt in range(attempts):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as resp:
+                return resp.read()
+        except urllib.error.HTTPError as exc:
+            if exc.code in RETRYABLE_HTTP_CODES and attempt + 1 < attempts:
+                time.sleep(RETRY_DELAYS[attempt])
+                continue
+            raise RuntimeError(f"GET {url} failed: HTTP {exc.code}") from exc
+        except (urllib.error.URLError, OSError, TimeoutError) as exc:
+            if "CERTIFICATE_VERIFY_FAILED" in str(exc):
+                raise RuntimeError(f"GET {url} failed: {exc}") from exc
+            if attempt + 1 < attempts:
+                time.sleep(RETRY_DELAYS[attempt])
+                continue
+            raise RuntimeError(f"GET {url} failed: {exc}") from exc
+    raise RuntimeError(f"GET {url} failed")
 
 
 def fetch_text(url: str, timeout: int = 120, *, earthdata: bool = False) -> str:

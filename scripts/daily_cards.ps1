@@ -1,5 +1,6 @@
-# Daily cards: refresh the last 10 days, rebuild features, then write today's calls.
-# Registered as the Windows task "eqpred daily cards" (07:00 every day).
+# Daily cards: refresh all live Wave 1-4 feeds (earthquakes + geophysical sensors),
+# rebuild daily features, issue today's v1 + v2 + batch + rehearsal cards, and score closed windows.
+# Registered as the Windows task "eqpred daily cards" (07:00 every day, StartWhenAvailable=True).
 # A card written more than a day late does not count as a forecast, so this run
 # is the morning job. It does not replace frozen recipe files or old ledger rows.
 # Sundays the weekly tape rebuild starts at 03:00 and is finished before this.
@@ -22,6 +23,20 @@ $today = $utcToday.ToString("yyyy-MM-dd")
 $issueDay = $issueDate.ToString("yyyy-MM-dd")
 $end = $issueDate.AddDays(1).ToString("yyyy-MM-dd")
 
+function Wait-NetworkReady([int]$TimeoutSeconds = 90) {
+    if (-not $eqpred.EndsWith(".exe")) { return }
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    while ((Get-Date) -lt $deadline) {
+        try {
+            $null = [System.Net.Dns]::GetHostAddresses("earthquake.usgs.gov")
+            return
+        } catch {
+            "waiting for Wi-Fi / DNS after wake..." | Out-File -FilePath $log -Append -Encoding utf8
+            Start-Sleep -Seconds 5
+        }
+    }
+}
+
 function Invoke-Step([string]$Name, [string[]]$Arguments) {
     "=== $Name started $(Get-Date -Format o)" | Out-File -FilePath $log -Append -Encoding utf8
     $output = & $eqpred @Arguments 2>&1
@@ -33,9 +48,9 @@ function Invoke-Step([string]$Name, [string[]]$Arguments) {
     return $code
 }
 
-# Allow a stale installation to recover before enforcing the issue gate.
-Invoke-Step "ingest core feeds" @("ingest", "--wave", "1", "--start", $start, "--end", $end) | Out-Null
-Invoke-Step "ingest GeoNet catalog" @("ingest", "--wave", "2", "--only", "geonet.fdsn", "--start", $start, "--end", $end) | Out-Null
+Wait-NetworkReady
+# Refresh all live feeds across Waves 1-4 (earthquakes + sensors) before checking the freshness gate.
+Invoke-Step "ingest all live daily feeds" @("ingest", "--wave", "daily", "--start", $start, "--end", $end) | Out-Null
 if ((Invoke-Step "watchdog" @("watchdog", "--as-of", $issueDay)) -ne 0) {
     "required feeds are stale, so no new card was written" | Out-File -FilePath $log -Append -Encoding utf8
     exit 2
@@ -44,5 +59,6 @@ if ((Invoke-Step "features" @("features", "--through", $issueDay)) -ne 0) { exit
 if ((Invoke-Step "mainshock" @("mainshock", "--reuse-sidecars")) -ne 0) { exit 1 }
 if ((Invoke-Step "mainshock v2" @("mainshock-v2")) -ne 0) { exit 1 }
 if ((Invoke-Step "predict today" @("predict", "--start", $today, "--end", $end, "--skip-existing")) -ne 0) { exit 1 }
+Invoke-Step "archive strategy forecasts" @("archive-forecasts") | Out-Null
 if ((Invoke-Step "score ledger" @("score")) -ne 0) { exit 1 }
 exit 0

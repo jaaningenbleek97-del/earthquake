@@ -9,7 +9,7 @@ import pandas as pd
 from scipy.stats import spearmanr
 
 from eqpred.eval.nearmiss import grade_card
-from eqpred.ingest.run import latest_raw
+from eqpred.ingest.run import effective_catalog_end, latest_raw
 from eqpred.models.anti import invert_grade, is_anti_model
 from eqpred.paths import prediction_batches, prediction_dir
 from eqpred.stamp import parse_utc, utc_ts
@@ -58,7 +58,7 @@ def score_predictions(root: Path | None = None) -> pd.DataFrame:
     # Ground truth: the final bulletin. λ at issue time is as-of; hits are not.
     quakes = latest_raw("usgs.comcat", root)
     quakes["observed_at"] = parse_utc(quakes["observed_at"])
-    catalog_end = quakes["observed_at"].max() if not quakes.empty else None
+    catalog_end = effective_catalog_end(quakes, root)
 
     rows = []
     for card in cards:

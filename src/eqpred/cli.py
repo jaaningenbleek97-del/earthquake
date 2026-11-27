@@ -28,7 +28,7 @@ def main(argv: list[str] | None = None) -> int:
     ing.add_argument("--start", required=True)
     ing.add_argument("--end", required=True)
     ing.add_argument("--minmag", type=float, default=4.5)
-    ing.add_argument("--wave", default="1", choices=["1", "2", "3", "4", "all"])
+    ing.add_argument("--wave", default="1", choices=["1", "2", "3", "4", "daily", "catalogs", "all"])
     ing.add_argument(
         "--only",
         default=None,
@@ -295,6 +295,8 @@ def main(argv: list[str] | None = None) -> int:
             WAVE2_SOURCES,
             WAVE3_SOURCES,
             WAVE4_SOURCES,
+            ingest_catalogs,
+            ingest_daily_live,
             ingest_wave1,
             ingest_wave2,
             ingest_wave3,
@@ -307,22 +309,27 @@ def main(argv: list[str] | None = None) -> int:
             print(f"unknown source {only}; known: {', '.join(sorted(known))}")
             return 2
         written = {}
-        if args.wave in {"1", "all"} and (only is None or only in WAVE1_SOURCES):
-            written.update(
-                ingest_wave1(
-                    _ts(args.start),
-                    _ts(args.end),
-                    minmag=args.minmag,
-                    only=only,
-                    issued_boxes=args.issued_boxes,
+        if args.wave == "daily" and only is None:
+            written.update(ingest_daily_live(_ts(args.start), _ts(args.end), minmag=args.minmag))
+        elif args.wave == "catalogs" and only is None:
+            written.update(ingest_catalogs(_ts(args.start), _ts(args.end), minmag=args.minmag))
+        else:
+            if args.wave in {"1", "daily", "catalogs", "all"} and (only is None or only in WAVE1_SOURCES):
+                written.update(
+                    ingest_wave1(
+                        _ts(args.start),
+                        _ts(args.end),
+                        minmag=args.minmag,
+                        only=only,
+                        issued_boxes=args.issued_boxes,
+                    )
                 )
-            )
-        if args.wave in {"2", "all"} and (only is None or only in WAVE2_SOURCES):
-            written.update(ingest_wave2(_ts(args.start), _ts(args.end), only=only))
-        if args.wave in {"3", "all"} and (only is None or only in WAVE3_SOURCES):
-            written.update(ingest_wave3(_ts(args.start), _ts(args.end), only=only))
-        if args.wave in {"4", "all"} and (only is None or only in WAVE4_SOURCES):
-            written.update(ingest_wave4(_ts(args.start), _ts(args.end), only=only))
+            if args.wave in {"2", "daily", "catalogs", "all"} and (only is None or only in WAVE2_SOURCES):
+                written.update(ingest_wave2(_ts(args.start), _ts(args.end), only=only))
+            if args.wave in {"3", "daily", "catalogs", "all"} and (only is None or only in WAVE3_SOURCES):
+                written.update(ingest_wave3(_ts(args.start), _ts(args.end), only=only))
+            if args.wave in {"4", "daily", "all"} and (only is None or only in WAVE4_SOURCES):
+                written.update(ingest_wave4(_ts(args.start), _ts(args.end), only=only))
         if only and not written:
             print(f"ingest wrote nothing for {only}")
             return 2

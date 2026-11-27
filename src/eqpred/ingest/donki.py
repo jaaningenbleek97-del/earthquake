@@ -106,7 +106,7 @@ def _safe_list(kind: str, start: datetime, end: datetime) -> list[Any]:
         f"{BASE}/{kind}?startDate={start.date().isoformat()}&endDate={end.date().isoformat()}"
     )
     try:
-        payload = fetch_json(url, timeout=120)
+        payload = fetch_json(url, timeout=30)
     except Exception as exc:  # noqa: BLE001 — keep the other event types
         print(f"  nasa.donki skip {kind}: {exc}")
         return []
@@ -148,7 +148,14 @@ def _hold_flags(daily: pd.DataFrame, start: datetime, end: datetime) -> pd.DataF
     if days.empty:
         return pd.DataFrame()
     if daily.empty:
-        empty = pd.DataFrame({"observed_at": [iso(d.to_pydatetime()) for d in days]})
+        empty = pd.DataFrame(
+            {
+                "observed_at": [iso(d.to_pydatetime()) for d in days],
+                "available_at": [iso((d + pd.Timedelta(days=1)).to_pydatetime()) for d in days],
+                "source": SOURCE,
+                "license": LICENSE,
+            }
+        )
         for col in ("flare_count", "flare_m_count", "flare_x_count", "flare_score", "hss_flag", "sep_flag", "ips_flag"):
             empty[col] = 0.0
         return empty

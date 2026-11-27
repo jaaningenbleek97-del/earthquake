@@ -108,15 +108,21 @@ def _pull_site(site: str) -> pd.DataFrame:
     return frame
 
 
-def pull_gnss(start: datetime, end: datetime, ingest_run_id: str) -> pd.DataFrame:
-    """Daily GNSS positions. Every NZ station, plus the short Japan and Chile lists."""
+def pull_gnss(
+    start: datetime,
+    end: datetime,
+    ingest_run_id: str,
+    *,
+    sites: tuple[str, ...] | None = None,
+) -> pd.DataFrame:
+    """Daily GNSS positions. Every NZ station (or `sites` subset), plus short Japan and Chile lists."""
     from concurrent.futures import ThreadPoolExecutor, as_completed
 
-    sites = tuple(dict.fromkeys([*nz_ngl_sites(), *JAPAN_SITES, *CHILE_SITES]))
-    print(f"  NGL {len(sites)} stations", flush=True)
+    chosen = sites if sites is not None else tuple(dict.fromkeys([*nz_ngl_sites(), *JAPAN_SITES, *CHILE_SITES]))
+    print(f"  NGL {len(chosen)} stations", flush=True)
     frames: list[pd.DataFrame] = []
     with ThreadPoolExecutor(max_workers=6) as pool:
-        futures = {pool.submit(_pull_site, site): site for site in sites}
+        futures = {pool.submit(_pull_site, site): site for site in chosen}
         for fut in as_completed(futures):
             frame = fut.result()
             if not frame.empty:

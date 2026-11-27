@@ -590,15 +590,11 @@ def score_frozen_ledger(quakes: pd.DataFrame, root: Path | None = None) -> dict[
     """Score only cards written before their window closed."""
     from eqpred.eval.decluster import fresh_hits
     from eqpred.eval.mainshock import ISSUED_TARGETS
+    from eqpred.ingest.run import effective_catalog_end
     from eqpred.regions import REGIONS
-    from eqpred.stamp import parse_utc
 
     entries = list(read_ledger(root).get("entries") or [])
-    catalog_end = None
-    if quakes is not None and len(quakes) and "observed_at" in quakes.columns:
-        observed = parse_utc(quakes["observed_at"])
-        if len(observed):
-            catalog_end = observed.max()
+    catalog_end = effective_catalog_end(quakes, root)
     mags = {region_id: mag for region_id, mag in ISSUED_TARGETS}
     out: dict[str, Any] = {}
     for horizon in (30, 3):
@@ -678,17 +674,13 @@ def saved_call_rows(quakes: pd.DataFrame | None = None, root: Path | None = None
     """Every locked call, with a hit once its window has closed."""
     from eqpred.catalog import load_comcat
     from eqpred.eval.decluster import fresh_hits
+    from eqpred.ingest.run import effective_catalog_end
     from eqpred.regions import REGIONS
-    from eqpred.stamp import parse_utc
 
     entries = list(read_ledger(root).get("entries") or [])
     if quakes is None:
         quakes = load_comcat(root)
-    catalog_end = None
-    if quakes is not None and len(quakes) and "observed_at" in quakes.columns:
-        observed = parse_utc(quakes["observed_at"])
-        if len(observed):
-            catalog_end = observed.max()
+    catalog_end = effective_catalog_end(quakes, root)
     prepared: list[dict[str, Any]] = []
     groups: dict[tuple[str, float, int, int], list[int]] = {}
     for entry in entries:

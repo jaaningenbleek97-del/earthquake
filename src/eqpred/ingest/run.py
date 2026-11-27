@@ -204,10 +204,30 @@ def ingest_wave1(
 
     if _wanted("usgs.comcat", only):
         print(f"ingest {run_id} ComCat M>={minmag} {start.date()} -> {end.date()}")
-        comcat = pull_comcat(start, end, minmag, run_id)
-        comcat = merge_event_frames(try_latest_raw("usgs.comcat", root), comcat)
-        written["usgs.comcat"] = _write(comcat, dest / "usgs.comcat" / f"{run_id}.parquet")
-        print(f"  usgs.comcat {len(comcat)} events")
+        pulled_ok = False
+        try:
+            incoming_cc = pull_comcat(start, end, minmag, run_id)
+            pulled_ok = True
+        except Exception as exc:  # noqa: BLE001 — keep archive if USGS times out
+            print(f"  usgs.comcat skipped: {exc}")
+            incoming_cc = pd.DataFrame()
+        comcat = merge_event_frames(try_latest_raw("usgs.comcat", root), incoming_cc)
+        if not comcat.empty:
+            written["usgs.comcat"] = _write(comcat, dest / "usgs.comcat" / f"{run_id}.parquet")
+            print(f"  usgs.comcat {len(comcat)} events")
+        if pulled_ok:
+            import json
+            from eqpred.records import iso
+            from eqpred.stamp import utc_ts
+
+            now_utc = datetime.now(timezone.utc)
+            through = min(utc_ts(end).to_pydatetime(), now_utc)
+            state_path = dest / "usgs.comcat" / "pull_state.json"
+            state_path.parent.mkdir(parents=True, exist_ok=True)
+            state_path.write_text(
+                json.dumps({"queried_through": iso(through), "pulled_at": iso(now_utc)}, indent=2),
+                encoding="utf-8",
+            )
 
     # Opt-in: full wave1 must not fire thousands of ComCat detail fetches.
     if only == "usgs.comcat.versions":
@@ -226,8 +246,12 @@ def ingest_wave1(
             have = set(existing["event_id"].astype(str)) if not existing.empty and "event_id" in existing.columns else set()
             todo = [eid for eid in event_ids if eid not in have]
             print(f"  {len(event_ids)} catalog events, {len(todo)} missing versions")
-            incoming = normalize_version_frame(pull_versions(todo, run_id))
-            versions = merge_keyed_frames(existing, incoming, ("event_id", "version_at"))
+            try:
+                incoming_ver = normalize_version_frame(pull_versions(todo, run_id))
+            except Exception as exc:  # noqa: BLE001 — keep existing versions on network blip
+                print(f"  usgs.comcat.versions skipped: {exc}")
+                incoming_ver = pd.DataFrame()
+            versions = merge_keyed_frames(existing, incoming_ver, ("event_id", "version_at"))
             if not versions.empty:
                 written["usgs.comcat.versions"] = _write(
                     versions, dest / "usgs.comcat.versions" / f"{run_id}.parquet"
@@ -262,15 +286,27 @@ def ingest_wave1(
 
     if _wanted("wilcox.spf", only):
         print("ingest Wilcox SPF")
-        wilcox = merge_daily_frames(try_latest_raw("wilcox.spf", root), pull_wilcox(run_id))
-        written["wilcox.spf"] = _write(wilcox, dest / "wilcox.spf" / f"{run_id}.parquet")
-        print(f"  wilcox.spf {len(wilcox)} rows")
+        try:
+            incoming_spf = pull_wilcox(run_id)
+        except Exception as exc:  # noqa: BLE001 — archive ended; keep existing rows
+            print(f"  wilcox.spf skipped: {exc}")
+            incoming_spf = pd.DataFrame()
+        wilcox = merge_daily_frames(try_latest_raw("wilcox.spf", root), incoming_spf)
+        if not wilcox.empty:
+            written["wilcox.spf"] = _write(wilcox, dest / "wilcox.spf" / f"{run_id}.parquet")
+            print(f"  wilcox.spf {len(wilcox)} rows")
 
     if _wanted("sidc.silso", only):
         print("ingest SILSO sunspots")
-        silso = merge_daily_frames(try_latest_raw("sidc.silso", root), pull_silso(start, end, run_id))
-        written["sidc.silso"] = _write(silso, dest / "sidc.silso" / f"{run_id}.parquet")
-        print(f"  sidc.silso {len(silso)} days")
+        try:
+            incoming_silso = pull_silso(start, end, run_id)
+        except Exception as exc:  # noqa: BLE001 — keep archive if SIDC times out
+            print(f"  sidc.silso skipped: {exc}")
+            incoming_silso = pd.DataFrame()
+        silso = merge_daily_frames(try_latest_raw("sidc.silso", root), incoming_silso)
+        if not silso.empty:
+            written["sidc.silso"] = _write(silso, dest / "sidc.silso" / f"{run_id}.parquet")
+            print(f"  sidc.silso {len(silso)} days")
 
     if _wanted("computed.geometry", only):
         print("ingest computed geometry")
@@ -1183,3 +1219,261 @@ def try_latest_raw(source: str, root: Path | None = None) -> pd.DataFrame:
         return latest_raw(source, root)
     except FileNotFoundError:
         return pd.DataFrame()
+
+
+LIVE_DAILY_WAVE1 = (
+    "usgs.comcat",
+    "usgs.comcat.versions",
+    "nasa.omni",
+    "nasa.omni_storm",
+    "sidc.silso",
+    "computed.geometry",
+    "noaa.swpc",
+    "noaa.psl",
+    "oulu.neutron",
+    "oulu.gle",
+    "iers.eop",
+    "lasp.lisird",
+    "cneos.fireball",
+    "cdaw.cme",
+    "bom.mjo",
+    "gfz.hpo",
+    "nasa.donki",
+)
+
+LIVE_DAILY_WAVE2 = (
+    "geonet.fdsn",
+    "geonet.gnss",
+    "ngl.gnss",
+    "igs.tec",
+    "copernicus.era5",
+    "intermagnet.gin",
+    "uhslc.tide",
+)
+
+LIVE_DAILY_WAVE3 = (
+    "fdsn.japan",
+    "fdsn.chile",
+    "noaa.goes_protons",
+    "noaa.goes_electrons",
+    "csr.grace",
+    "slowslip.sse",
+    "esa.swarm",
+)
+
+LIVE_DAILY_WAVE4 = (
+    "noaa.dart",
+    "si.gvp",
+    "eqdb.tremor",
+    "hydro.wells",
+    "ucar.cosmic2",
+    "gi.haarp",
+    "geonet.dvv",
+    "ham.wspr",
+    "wiki.pageviews",
+    "hydro.surface",
+    "geonet.roti",
+    "nasa.smap",
+    "nasa.tir",
+    "eqdb.nied",
+)
+
+# Batch-queued / weekly / monthly products that do not publish daily: poll every N days
+# during morning runs so ECMWF CDS / monthly FTP queues do not slow every morning.
+SLOW_CADENCE_DAYS: dict[str, float] = {
+    "copernicus.era5": 3.0,
+    "igs.tec": 4.0,
+    "uhslc.tide": 7.0,
+    "noaa.psl": 7.0,
+    "csr.grace": 14.0,
+}
+
+
+def _due_for_daily_poll(source: str, root: Path | None = None) -> bool:
+    min_days = SLOW_CADENCE_DAYS.get(source)
+    if not min_days:
+        return True
+    try:
+        path = latest_raw_path(source, root)
+    except FileNotFoundError:
+        return True
+    age_days = (datetime.now(timezone.utc).timestamp() - path.stat().st_mtime) / 86400.0
+    return age_days >= min_days
+
+
+def comcat_queried_through(root: Path | None = None) -> pd.Timestamp | None:
+    """Latest UTC timestamp covered by a successful ComCat query, if recorded."""
+    import json
+    from eqpred.stamp import parse_utc
+
+    state_path = raw_dir(root) / "usgs.comcat" / "pull_state.json"
+    if not state_path.is_file():
+        return None
+    try:
+        payload = json.loads(state_path.read_text(encoding="utf-8"))
+        stamp = payload.get("queried_through")
+        if not stamp:
+            return None
+        parsed = parse_utc(pd.Series([stamp]))
+        return parsed.iloc[0] if len(parsed) and pd.notna(parsed.iloc[0]) else None
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def effective_catalog_end(quakes: pd.DataFrame | None, root: Path | None = None) -> pd.Timestamp | None:
+    """Latest timestamp covered by the earthquake catalog for closing forecast windows.
+
+    Advances past the last M>=4.5 event to `queried_through` when a recent ComCat
+    pull succeeded within 7 days of `observed_at.max()`, so quiet spells across
+    00:00Z do not leave closed windows stuck in 'waiting', while historical test
+    fixtures stay anchored to their own `observed_at.max()`.
+    """
+    from eqpred.stamp import parse_utc
+
+    obs_max: pd.Timestamp | None = None
+    if quakes is not None and len(quakes) and "observed_at" in quakes.columns:
+        observed = parse_utc(quakes["observed_at"]).dropna()
+        if len(observed):
+            obs_max = observed.max()
+    if obs_max is None:
+        return None
+    queried = comcat_queried_through(root)
+    if queried is not None and pd.Timedelta(0) <= (queried - obs_max) <= pd.Timedelta(days=7):
+        return queried
+    return obs_max
+
+
+def _incremental_start(
+    source: str,
+    requested_start: datetime,
+    end: datetime,
+    *,
+    root: Path | None = None,
+    overlap_days: int = 3,
+    min_window_days: int = 5,
+    max_backfill_days: int = 60,
+) -> datetime:
+    """Choose a gap-free incremental start date per source without re-pulling decades."""
+    from datetime import timedelta
+    from eqpred.stamp import parse_utc, utc_ts
+
+    req = utc_ts(requested_start).to_pydatetime()
+    stop = utc_ts(end).to_pydatetime()
+    floor = stop - timedelta(days=max_backfill_days)
+    ceiling = stop - timedelta(days=min_window_days)
+    existing = try_latest_raw(source, root)
+    if existing.empty or "observed_at" not in existing.columns:
+        return max(req, floor)
+    obs = parse_utc(existing["observed_at"]).dropna()
+    if obs.empty:
+        return max(req, floor)
+    resume = (obs.max() - timedelta(days=overlap_days)).floor("D").to_pydatetime()
+    if resume < req:
+        # Source fell behind requested_start: backfill up to max_backfill_days automatically.
+        return max(resume, floor)
+    return min(resume, ceiling)
+
+
+def ingest_catalogs(
+    start: datetime,
+    end: datetime,
+    minmag: float = 4.5,
+    root: Path | None = None,
+) -> dict[str, Path]:
+    """Fast refresh of global and regional earthquake catalogs + NZ origin versions."""
+    written: dict[str, Path] = {}
+    s_cc = _incremental_start("usgs.comcat", start, end, root=root, overlap_days=5, min_window_days=10)
+    written.update(ingest_wave1(s_cc, end, minmag=minmag, root=root, only="usgs.comcat"))
+    written.update(
+        ingest_wave1(s_cc, end, minmag=minmag, root=root, only="usgs.comcat.versions", issued_boxes=True)
+    )
+    s_gn = _incremental_start("geonet.fdsn", start, end, root=root, overlap_days=5, min_window_days=10)
+    written.update(ingest_wave2(s_gn, end, root=root, only="geonet.fdsn"))
+    for arc in ("fdsn.japan", "fdsn.chile"):
+        s_arc = _incremental_start(arc, start, end, root=root, overlap_days=5, min_window_days=10)
+        written.update(ingest_wave3(s_arc, end, root=root, only=arc))
+    return written
+
+
+def ingest_daily_live(
+    start: datetime,
+    end: datetime,
+    minmag: float = 4.5,
+    root: Path | None = None,
+) -> dict[str, Path]:
+    """Refresh every active live feed across Waves 1–4 (earthquakes + geophysical sensors).
+
+    Automatically backfills up to 60 days for any feed that fell behind, keeps
+    daily GNSS pulls fast on core stations (full 240-station NGL archive runs weekly),
+    and skips ended/static campaign dumps.
+    """
+    from eqpred.ingest.geonet_gnss import NZ_SITES as GEONET_CORE_SITES
+    from eqpred.ingest.gnss import SITES as NGL_CORE_SITES
+
+    run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + "-" + uuid4().hex[:8]
+    dest = raw_dir(root)
+    written: dict[str, Path] = {}
+
+    for src in LIVE_DAILY_WAVE1:
+        if not _due_for_daily_poll(src, root):
+            continue
+        s_src = _incremental_start(src, start, end, root=root, overlap_days=5, min_window_days=10)
+        written.update(
+            ingest_wave1(
+                s_src,
+                end,
+                minmag=minmag,
+                root=root,
+                only=src,
+                issued_boxes=(src == "usgs.comcat.versions"),
+            )
+        )
+
+    for src in LIVE_DAILY_WAVE2:
+        if not _due_for_daily_poll(src, root):
+            continue
+        if src == "geonet.gnss":
+            s_gnss = _incremental_start(src, start, end, root=root, overlap_days=4, min_window_days=7)
+            print("ingest GeoNet Tilde GNSS (daily core NZ sites)")
+            existing = try_latest_raw("geonet.gnss", root)
+            if existing is not None and not existing.empty and "site" not in existing.columns:
+                existing = existing.copy()
+                existing["site"] = "nzmean"
+            try:
+                fits = pull_geonet_gnss(s_gnss, end, run_id, sites=GEONET_CORE_SITES)
+            except Exception as exc:  # noqa: BLE001
+                print(f"  geonet.gnss skipped: {exc}")
+                fits = pd.DataFrame()
+            fits = merge_keyed_frames(existing, fits, ("observed_at", "site"))
+            if not fits.empty:
+                written["geonet.gnss"] = _write(fits, dest / "geonet.gnss" / f"{run_id}.parquet")
+                print(f"  geonet.gnss {len(fits)} site-days")
+            continue
+        if src == "ngl.gnss":
+            s_ngl = _incremental_start(src, start, end, root=root, overlap_days=10, min_window_days=21)
+            print("ingest NGL GNSS (daily core NZ + Japan + Chile sites)")
+            try:
+                gnss = pull_gnss(s_ngl, end, run_id, sites=NGL_CORE_SITES)
+            except Exception as exc:  # noqa: BLE001
+                print(f"  ngl.gnss skipped: {exc}")
+                gnss = pd.DataFrame()
+            gnss = merge_keyed_frames(try_latest_raw("ngl.gnss", root), gnss, ("observed_at", "site"))
+            if not gnss.empty:
+                written["ngl.gnss"] = _write(gnss, dest / "ngl.gnss" / f"{run_id}.parquet")
+                print(f"  ngl.gnss {len(gnss)} site-days")
+            continue
+        s_src = _incremental_start(src, start, end, root=root, overlap_days=4, min_window_days=10)
+        written.update(ingest_wave2(s_src, end, root=root, only=src))
+
+    for src in LIVE_DAILY_WAVE3:
+        if not _due_for_daily_poll(src, root):
+            continue
+        s_src = _incremental_start(src, start, end, root=root, overlap_days=4, min_window_days=10)
+        written.update(ingest_wave3(s_src, end, root=root, only=src))
+
+    for src in LIVE_DAILY_WAVE4:
+        min_win = 21 if src == "geonet.dvv" else 10
+        s_src = _incremental_start(src, start, end, root=root, overlap_days=3, min_window_days=min_win)
+        written.update(ingest_wave4(s_src, end, root=root, only=src))
+
+    return written
