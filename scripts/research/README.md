@@ -1,0 +1,32 @@
+# scripts/research — research probes and standing tools
+
+Run everything with the checkout interpreter: `.venv/Scripts/python.exe`.
+
+## Standing tools (permanent — reuse for future candidates)
+- `causal_refute.py` — idea 4, the causal-DAG refutation engine. Feeds any
+  candidate driver→mainshock edge through a 4-test battery (detrend, sign-stability,
+  aftershock-only, phase-surrogate). Output: `data/eval/research/causal_refutation.json`.
+  This is the gate to run any future driver through before promoting it.
+- `superforecaster.py` — idea 3, the point-in-time superforecaster harness.
+  Generates leak-safe briefings (only data available at issue date T) and
+  Brier-scores forecasts vs the climatology baseline. Output:
+  `data/eval/research/superforecaster_briefings.json`. Use to score any forecaster
+  (human or model) against the dumb baseline.
+
+## Idea 2 (world model) — Colab GPU bundle
+Kept for the optional deep-model run (GRU/transformer on a T4); not wired live.
+- `world_model_wave1.py` — wave-1 column selector + persistence/ridge baselines
+  (writes `data/features/wave1_daily.parquet` + manifest).
+- `world_model_train.py` — self-contained next-frame predictor
+  (`--backend joint_state|gru|transformer`), Colab-ready.
+- `export_world_model_colab.py` — packages the parquet + trainer + notebook into
+  the `world_model_colab/` upload folder.
+
+## One-off probes (historical record — results already recorded as negatives)
+- `adaptive_surprise.py` — adaptive/detrended world-model surprise vs mainshocks
+  (null).
+- `world_latent_bench.py` — world-model latent state scored via the idea-bench
+  harness (0/32 passed).
+
+All scripts are standalone research; none are wired into the daily-cards or
+weekly-refresh pipeline. Generated outputs live in `data/eval/research/` (gitignored).
