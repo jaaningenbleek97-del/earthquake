@@ -97,7 +97,7 @@ def build_series(track: str, frame: str, slug: str, max_epochs: int | None) -> p
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--slug", default="hikurangi", help="hikurangi|alpine|bop|hawkes")
-    ap.add_argument("--max-epochs", type=int, default=12, help="use the most recent N epochs (None=all)")
+    ap.add_argument("--max-epochs", type=int, default=None, help="use the most recent N epochs (default: all)")
     args = ap.parse_args()
 
     track, frame, slug = next((t, f, s) for t, f, s in FRAMES if s == args.slug)

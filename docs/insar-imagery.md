@@ -1,6 +1,7 @@
-# InSAR Imagery (idea #6) — spec + Stage A result
+# InSAR Imagery (idea #6) — spec + Stage A/B result
 
-Status: **Stage A done (data pipeline fixed).** Stages B/C pending.
+Status: **Stage A done (pipeline fixed, real data flows). Stage B done (frame-average LOS
+null).** A stronger test needs CEDA archive access + small-baseline inversion.
 
 ## 1. Correction to the record (important)
 
@@ -31,27 +32,53 @@ The blockers, found and fixed in `scripts/research/insar_stage_a.py`:
   consecutive epoch pair, converted radians → LOS mm (`× λ/4π`, λ=55.46 mm), integrated
   to a cumulative series.
 
-## 4. Stage A result (validated)
+## 4. Stage A result (validated) + data-access finding
 
-`data/eval/research/insar_los_hikurangi.csv` — Hikurangi frame `175D_12845_111312`,
-7 consecutive epochs 2025-02-21 → 2025-05-16: per-pair increments **−17.2 to +9.7 mm**,
-cumulative **+6.6 → −6.6 mm**. Real data, mm-scale, plausible for Hikurangi slow-slip +
-atmosphere. This is the first non-empty InSAR series in the project.
+`data/eval/research/insar_los_{slug}.csv` (4 frames). Real mm-scale LOS displacement,
+first non-empty InSAR series in the project.
 
-## 5. Caveats (honest)
+**Data-access blocker (important):** the public JASMIN store returns **HTTP 403** on
+~75% of the interferograms. Diagnosis: files are listed (index pages show them) but
+`gws-access.jasmin.ac.uk` serves only ~recent data from disk; older pairs are on
+nearline/tape and 403. A throttled retry recovered 1/10 (not rate-limiting). The full
+11-year history therefore needs **CEDA archive** access (`data.ceda.ac.uk`, free account
++ LiCSAR licence), not this public store.
 
-- **Frame-average**, not the full 2D raster (Stage C is the "as-images" part).
-- **Atmosphere-dominated**: single 12-day interferograms carry large tropospheric noise
-  (a ±17 mm jump is mostly atmosphere). A LiCSBAS-style small-baseline inversion would
-  suppress this; the frame-average chain is a coarse first cut.
-- **Short**: 7 epochs here; the full record is ~2015+ (Sentinel-1).
-- **Units**: assumes `.unw.tif` is radians (×λ/4π). Irrelevant to the AUROC test (rank),
-  but flagged for any physical-amplitude comparison.
+What was harvestable: hikurangi 60 epochs (2014–18 + 2025), hawkes 59 (2016–20 +
+2024–25), bop 51 (2024–26), alpine 21 (2024–25). Recent 2024–26 is well covered; the
+middle (2019–23) is mostly archived.
 
-## 6. Next
+## 5. Stage B result (refutation on the accessible series)
 
-- **Stage A-full:** download all epochs for all four frames (hikurangi/alpine/bop/hawkes)
-  — a GB-scale transfer, bounded by `--max-epochs`.
-- **Stage B:** LOS time-series → `refute_edge` on a **2015+ split** (the standing
-  develop era ≤2008 has no InSAR, so this is a new, shorter split — documented, weaker).
-- **Stage C:** full 2D interferogram rasters → vision model (GPU).
+`scripts/research/insar_stage_b.py` — the battery's four tests (AUROC / detrend /
+sign-stability / surrogate / aftershock) on a 2014+ split, forward-filled to the daily
+tape. **All four refuted:**
+
+| frame | n | train AUROC | holdout AUROC | refuted by |
+|---|---|---|---|---|
+| hikurangi | 60 | 0.5969 | 0.5328 | surrogate |
+| bop | 51 | 0.5378 | 0.4862 | surrogate |
+| hawkes | 59 | 0.4437 | 0.526 | sign_flip, surrogate, inverted |
+| alpine | 21 | — (too few events) | 0.5 | null |
+
+The hikurangi 0.5969 **looks** interesting but is an autocorrelation artefact: the
+cumulative LOS is a slow random-walk, so phase-surrogates that break the temporal
+structure reproduce the same AUROC (hence `surrogate`). No predictive precursor.
+
+## 6. Honest caveats on this null
+
+- **Feature is weak on purpose** (cheapest-correct-proxy-first): frame-average of single
+  interferograms is **atmosphere-dominated** (±10–25 mm tropospheric noise per pair), so
+  the tectonic signal is buried. A LiCSBAS-style small-baseline inversion (redundant
+  network least-squares) would suppress atmosphere — that is the *real* test, and it
+  needs the full pair network.
+- **Sparse**: 75% of pairs archived, so the series is ~1 epoch / 2 months.
+- This refutes the **frame-average chain proxy**, not InSAR in general.
+
+## 7. Next (ranked)
+
+1. **CEDA archive access** (Jaan registers a free account + accepts LiCSAR licence) →
+   full 11-year, ~256-epoch series per frame.
+2. **Small-baseline inversion** over the full pair network (replaces the consecutive-pair
+   chain; suppresses atmosphere) → re-run Stage B.
+3. **Stage C** (only if 1–2 show signal): full 2D rasters → vision model (GPU).
