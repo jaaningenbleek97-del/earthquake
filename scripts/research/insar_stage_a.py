@@ -1,0 +1,117 @@
+"""Stage A — build a real InSAR LOS time-series from LiCSAR GeoTIFF rasters.
+
+The live ingest (src/eqpred/ingest/insar.py) returns empty because it only accepts a
+lightweight LiCSBAS `ts.txt`, but these frames ship only GeoTIFFs. This fetches the
+geocoded unwrapped phase (`.geo.unw.tif`, radians) + coherence (`.geo.cc.tif`, uint8
+0-255) from the `LiCSAR_products.public/` path, computes a coherence-masked frame-average
+LOS increment per consecutive epoch pair, and integrates to a cumulative LOS series.
+
+Diagnostic only (idea #6, Stage A). Does not modify the live ingest or anything frozen.
+Output: data/eval/research/insar_los_{slug}.csv
+"""
+from __future__ import annotations
+
+import argparse
+import io
+import re
+import sys
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import tifffile
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from eqpred.ingest.http import fetch_bytes  # noqa: E402
+
+BASE_LIST = "https://gws-access.jasmin.ac.uk/public/nceo_geohazards/LiCSAR_products"   # Apache index pages
+BASE_FILE = "https://gws-access.jasmin.ac.uk/public/nceo_geohazards/LiCSAR_products.public"  # actual files
+WAVELENGTH_MM = 55.46           # Sentinel-1 C-band
+PHASE_TO_MM = WAVELENGTH_MM / (4.0 * np.pi)   # radians -> LOS mm (2-way)
+CC_MIN = 0.25                   # coherence threshold (0..1), LiCSAR uses 0.2-0.3
+MIN_PIXELS = 200                # require this many good pixels for a frame-average
+
+FRAMES = (
+    ("175", "175D_12845_111312", "hikurangi"),
+    ("52", "052A_13183_181613", "alpine"),
+    ("8", "008A_12731_060000", "bop"),
+    ("81", "081A_12881_141414", "hawkes"),
+)
+
+UA = {"User-Agent": "earthquake-lab research"}
+
+
+def _list(url: str) -> list[str]:
+    """Apache autoindex listing — double-quoted hrefs."""
+    text = fetch_bytes(url, timeout=90).decode("utf-8", errors="replace")
+    return re.findall(r'href="([^"]+)"', text)
+
+
+def list_epochs(track: str, frame: str) -> list[str]:
+    hrefs = _list(f"{BASE_LIST}/{track}/{frame}/epochs/")
+    eps = []
+    for h in hrefs:
+        name = h.rstrip("/").split("/")[-1]
+        if re.fullmatch(r"\d{8}", name):
+            eps.append(name)
+    return sorted(set(eps))
+
+
+def fetch_tif(track: str, frame: str, d1: str, d2: str, kind: str) -> np.ndarray:
+    url = f"{BASE_FILE}/{track}/{frame}/interferograms/{d1}_{d2}/{d1}_{d2}.geo.{kind}.tif"
+    data = fetch_bytes(url, timeout=180)
+    return tifffile.imread(io.BytesIO(data))
+
+
+def frame_average_los(unw: np.ndarray, cc: np.ndarray) -> float | None:
+    """Coherence-masked mean unwrapped phase, converted to LOS mm."""
+    ok = np.isfinite(unw) & (cc >= int(CC_MIN * 255))
+    if int(ok.sum()) < MIN_PIXELS:
+        return None
+    return float(np.nanmean(unw[ok])) * PHASE_TO_MM
+
+
+def build_series(track: str, frame: str, slug: str, max_epochs: int | None) -> pd.DataFrame:
+    epochs = list_epochs(track, frame)
+    if max_epochs:
+        epochs = epochs[-max_epochs:]
+    rows: list[dict] = []
+    cum = 0.0
+    for d1, d2 in zip(epochs, epochs[1:]):
+        try:
+            unw = fetch_tif(track, frame, d1, d2, "unw")
+            cc = fetch_tif(track, frame, d1, d2, "cc")
+        except Exception as exc:  # noqa: BLE001 — a dead pair must not kill the run
+            print(f"  {d1}_{d2}: fetch failed ({type(exc).__name__})", flush=True)
+            continue
+        inc = frame_average_los(unw, cc)
+        if inc is None:
+            print(f"  {d1}_{d2}: <{MIN_PIXELS} good pixels, skip", flush=True)
+            continue
+        cum += inc
+        rows.append({"epoch": pd.Timestamp(d2, tz="UTC"), "inc_mm": inc, "los_mm": cum})
+        print(f"  {d1}_{d2}: inc={inc:+.2f} mm  cum={cum:+.2f} mm", flush=True)
+    return pd.DataFrame(rows)
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--slug", default="hikurangi", help="hikurangi|alpine|bop|hawkes")
+    ap.add_argument("--max-epochs", type=int, default=12, help="use the most recent N epochs (None=all)")
+    args = ap.parse_args()
+
+    track, frame, slug = next((t, f, s) for t, f, s in FRAMES if s == args.slug)
+    print(f"=== LiCSAR {slug}  track {track} frame {frame} ===")
+    df = build_series(track, frame, slug, args.max_epochs)
+    if df.empty:
+        print("NO DATA produced — check a single pair manually")
+        return
+    out = Path(f"data/eval/research/insar_los_{slug}.csv")
+    out.parent.mkdir(parents=True, exist_ok=True)
+    df.to_csv(out, index=False)
+    print(f"\n{len(df)} epochs -> {out}")
+    print(df.to_string(index=False))
+
+
+if __name__ == "__main__":
+    main()
