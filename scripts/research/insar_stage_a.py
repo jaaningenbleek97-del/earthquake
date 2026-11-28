@@ -34,7 +34,7 @@ MIN_PIXELS = 200                # require this many good pixels for a frame-aver
 FRAMES = (
     ("175", "175D_12845_111312", "hikurangi"),
     ("52", "052A_13183_181613", "alpine"),
-    ("8", "008A_12731_060000", "bop"),
+    ("08", "008A_12731_060000", "bop"),
     ("81", "081A_12881_141414", "hawkes"),
 )
 

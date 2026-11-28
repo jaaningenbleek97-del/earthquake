@@ -1,8 +1,8 @@
 # InSAR Imagery (idea #6) — spec + Stage A/B result
 
-Status: **Stage A done (pipeline fixed, full CEDA archive pulled). Stage B done —
-frame-average LOS is null on the complete data.** The atmosphere-suppressed inversion
-is the one remaining real test.
+Status: **DONE. Both the frame-average chain AND the small-baseline inversion are null
+on the complete CEDA archive.** The genuinely-novel remaining test is Stage C (2D
+raster → vision model, GPU). Idea #6 is a null at every CPU proxy tested.
 
 ## 1. Correction to the record (important)
 
@@ -29,8 +29,9 @@ The blockers, found and fixed in `scripts/research/insar_stage_a.py`:
   as nearline/tape-archived, so it is NOT usable for full history.)
 - **Files:** `{track}/{frame}/{d1}_{d2}/{d1}_{d2}.geo.unw.tif` (unwrapped phase, radians,
   SNAPHU) and `.geo.cc.tif` (coherence, uint8 0-255). Note: no `interferograms/` subdir
-  on CEDA (unlike JASMIN).
-- **Read:** `tifffile` (installed) via `io.BytesIO`.
+  on CEDA (unlike JASMIN). Track is **zero-padded** (`08` not `8`).
+- **Read:** `tifffile` + **`imagecodecs`** (mandatory — older files use TIFF FLOATINGPOINT
+  predictor compression) via `io.BytesIO`.
 - **Feature:** coherence-masked (`cc ≥ 0.25`) frame-average of unwrapped phase per
   consecutive epoch pair, converted radians → LOS mm (`× λ/4π`, λ=55.46 mm), integrated
   to a cumulative series.
@@ -50,11 +51,27 @@ The blockers, found and fixed in `scripts/research/insar_stage_a.py`:
 recently added LiCSAR frame). A ~6-month gap (Feb–Aug 2023) in one frame is a real
 Sentinel-1/LiCSAR processing gap, not a download failure.
 
-## 5. Stage B result (refutation on the complete series)
+## 5. Reference-offset confound (important data-quality finding)
 
-`scripts/research/insar_stage_b.py` — the battery's four tests (AUROC / detrend /
-sign-stability / surrogate / aftershock) on a 2014+ split, forward-filled to the daily
-tape. **All four refuted:**
+Comparing a 2016 vs 2024 interferogram from the same frame: the 2016 file carries a
+**−33 rad median offset** while 2024 sits at 0. The pre-2020 LiCSAR products were **not
+reference-corrected** (unwrapping-reference ambiguity), so each old interferogram has a
+random per-file offset that the least-squares inversion cannot separate from real
+displacement. Consequence, by frame:
+
+- **hikurangi** — clean throughout (inverted std ~5 mm). The old pairs happened to be
+  reference-centred here.
+- **alpine** — clean increments, but the inverted series peaks +136 mm (Kaikoura 2016
+  post-seismic, see §7).
+- **hawkes** — old data confounded (inverted std ~71 mm). Unreliable.
+- **bop** — degenerate throughout (inverted std ~256 mm); its frame geometry is a single
+  sub-swath strip (burst pattern `060000`), so it is **discarded**, not a signal test.
+
+## 6. Stage B chain (frame-average) — null on complete data
+
+`scripts/research/insar_stage_b.py --source chain` — the battery's four tests (AUROC /
+detrend / sign-stability / surrogate / aftershock) on a 2014+ split, forward-filled to the
+daily tape. **All four refuted:**
 
 | frame | n | train AUROC | holdout AUROC | refuted by |
 |---|---|---|---|---|
@@ -72,18 +89,43 @@ signals survive:
   with the deformation field responding *after* events.
 - **alpine 0.2969 `inverted`**: the cumulative frame-average is a drifting random-walk
   (±140 mm drift over 4 yr), so a spurious anti-correlation is expected, not signal.
+  The inversion (§7) resolves this to the Kaikoura post-seismic relaxation.
 
-## 6. Honest caveats on this null
+## 7. Stage B inversion (small-baseline) — null too
+
+`scripts/research/insar_invert.py` — least-squares inversion over the **full redundant
+pair network** (637 / 1,492 / 803 / 505 pairs), which suppresses atmosphere and the
+random-walk drift of the naive chain. Validated on synthetic data first. `--source
+inverted` refutation:
+
+| frame | n | train AUROC | holdout AUROC | refuted by |
+|---|---|---|---|---|
+| hikurangi | 174 | 0.5181 | 0.4154 | null |
+| bop | 144 | 0.5146 | 0.5902 | null |
+| hawkes | 219 | 0.4785 | 0.3971 | sign_flip, surrogate, inverted |
+| alpine | 210 | 0.3101 | 0.4553 | sign_flip, surrogate, inverted |
+
+- **hikurangi (clean)** 0.5181 = no skill — the cleanest, most physically meaningful
+  frame is null.
+- **alpine 0.3101 `inverted`** = **Kaikoura 2016 post-seismic**: LOS peaks *after* the
+  M7.8 (up to +136 mm), so high displacement marks a mainshock already past, not one to
+  come — post-seismic, not precursor.
+- **hawkes 0.4785 `inverted`** = the reference-offset confound (§5), not signal.
+- **bop 0.5146** = degenerate geometry, discarded (§5).
+
+## 8. Honest caveats on this null
 
 - **Feature is weak on purpose** (cheapest-correct-proxy-first): frame-average of single
   interferograms is **atmosphere-dominated** (±10–25 mm tropospheric noise per pair), so
   the tectonic signal is buried. The cumulative chain also drifts (random-walk).
-- This refutes the **frame-average chain proxy**, not InSAR in general.
+- The inversion cancels atmosphere and drift but still refutes. This refutes the
+  **scalar LOS summary** of InSAR, not InSAR in general.
 
-## 7. Next (ranked)
+## 9. Next (ranked)
 
-1. **Small-baseline (LiCSBAS/NSBAS) inversion** over the full pair network — now possible
-   because the full archive is pulled. It suppresses the atmosphere and the random-walk
-   drift, so it is the *real* test of whether InSAR LOS carries mainshock skill. CPU-only.
-2. **Stage C** (only if 1 shows signal): full 2D interferogram rasters → vision model
-   (GPU).
+1. **Stage C** — full 2D interferogram rasters → vision model (GPU). The only remaining
+   genuinely-novel InSAR test: the spatial *pattern* (off-fault strain localisation,
+   locking zones) is exactly what the scalar frame-average throws away. Requires Colab /
+   Antigravity (manual handoff), not this CPU box.
+2. Anything denser (DAS fibre strain, see session note on the 2026-11 Haast Alpine Fault
+   study) would need a years-long fault-hosted archive before it can even be tested here.

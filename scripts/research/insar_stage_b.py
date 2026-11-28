@@ -9,6 +9,7 @@ Diagnostic only. Output: data/eval/research/insar_stage_b.json
 """
 from __future__ import annotations
 
+import argparse
 import json
 import sys
 from pathlib import Path
@@ -101,16 +102,23 @@ def refute_window(x: np.ndarray, days: pd.DatetimeIndex, y_v2: np.ndarray,
 
 
 def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--source", default="inverted", choices=["chain", "inverted"],
+                    help="chain=frame-average chain, inverted=small-baseline inversion")
+    args = ap.parse_args()
+    tag = "" if args.source == "chain" else "inverted_"
+    out_path = Path(f"data/eval/research/insar_stage_b_{args.source}.json")
+
     tape2 = load_tape(None, name=TAPE_FOR_LABEL[2])
     tape1 = load_tape(None, name=TAPE_FOR_LABEL[1])
     meta = tape2["meta"]
     days = pd.date_range(meta["start"], periods=int(meta["days"]), freq="D", tz="UTC")
     p2 = tape2["npz"]; p1 = tape1["npz"] if tape1 else None
 
-    results: dict = {"note": "InSAR LOS frame-average vs v2 mainshock label, 2015+ split",
+    results: dict = {"note": f"InSAR LOS {args.source} vs v2 mainshock label, 2015+ split",
                      "frames": {}}
     for slug, region in FRAME_TO_REGION.items():
-        csv = Path(f"data/eval/research/insar_los_{slug}.csv")
+        csv = Path(f"data/eval/research/insar_los_{tag}{slug}.csv")
         if not csv.exists():
             results["frames"][slug] = {"missing": True}
             print(f"{slug}: no CSV yet")
@@ -141,9 +149,9 @@ def main() -> None:
               f"train_auroc={res['auroc_train']} hold={res['auroc_holdout']} "
               f"by={','.join(res['refuted_by']) or '-'}")
 
-    OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text(json.dumps(results, indent=2), encoding="utf-8")
-    print(f"\nwrote {OUT}")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(results, indent=2), encoding="utf-8")
+    print(f"\nwrote {out_path}")
 
 
 if __name__ == "__main__":
