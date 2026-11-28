@@ -24,8 +24,8 @@ import tifffile
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from eqpred.ingest.http import fetch_bytes  # noqa: E402
 
-BASE_LIST = "https://gws-access.jasmin.ac.uk/public/nceo_geohazards/LiCSAR_products"   # Apache index pages
-BASE_FILE = "https://gws-access.jasmin.ac.uk/public/nceo_geohazards/LiCSAR_products.public"  # actual files
+BASE_LIST = "https://data.ceda.ac.uk/neodc/comet/data/licsar_products"  # full archive, Open Access
+BASE_FILE = "https://data.ceda.ac.uk/neodc/comet/data/licsar_products"  # files served directly
 WAVELENGTH_MM = 55.46           # Sentinel-1 C-band
 PHASE_TO_MM = WAVELENGTH_MM / (4.0 * np.pi)   # radians -> LOS mm (2-way)
 CC_MIN = 0.25                   # coherence threshold (0..1), LiCSAR uses 0.2-0.3
@@ -48,17 +48,22 @@ def _list(url: str) -> list[str]:
 
 
 def list_epochs(track: str, frame: str) -> list[str]:
-    hrefs = _list(f"{BASE_LIST}/{track}/{frame}/epochs/")
-    eps = []
+    # Derive the epoch list from the interferogram pair names on the frame page:
+    # CEDA's epochs/ subdir is incomplete, but every processed epoch appears in
+    # at least one pair, so this reconstructs the full epoch set.
+    hrefs = _list(f"{BASE_LIST}/{track}/{frame}/")
+    dates: set[str] = set()
     for h in hrefs:
         name = h.rstrip("/").split("/")[-1]
-        if re.fullmatch(r"\d{8}", name):
-            eps.append(name)
-    return sorted(set(eps))
+        m = re.fullmatch(r"(\d{8})_(\d{8})", name)
+        if m:
+            dates.add(m.group(1))
+            dates.add(m.group(2))
+    return sorted(dates)
 
 
 def fetch_tif(track: str, frame: str, d1: str, d2: str, kind: str) -> np.ndarray:
-    url = f"{BASE_FILE}/{track}/{frame}/interferograms/{d1}_{d2}/{d1}_{d2}.geo.{kind}.tif"
+    url = f"{BASE_FILE}/{track}/{frame}/{d1}_{d2}/{d1}_{d2}.geo.{kind}.tif"
     data = fetch_bytes(url, timeout=180)
     return tifffile.imread(io.BytesIO(data))
 
