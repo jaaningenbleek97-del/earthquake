@@ -14,7 +14,6 @@ Output: data/eval/research/insar_incs_{slug}.csv (raw increments) and
 from __future__ import annotations
 
 import argparse
-import io
 import re
 import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -22,11 +21,9 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-import tifffile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from eqpred.ingest.http import fetch_bytes  # noqa: E402
-from insar_stage_a import BASE_FILE, FRAMES, _list, PHASE_TO_MM, MIN_PIXELS  # noqa: E402
+from insar_stage_a import BASE_FILE, FRAMES, _list, PHASE_TO_MM, MIN_PIXELS, fetch_tif_cached  # noqa: E402
 
 CACHE = Path("data/eval/research")
 OUT = CACHE
@@ -49,9 +46,8 @@ def frame_average_increment(unw: np.ndarray) -> float | None:
 
 
 def fetch_increment(track: str, frame: str, pair: str) -> float | None:
-    url = f"{BASE_FILE}/{track}/{frame}/{pair}/{pair}.geo.unw.tif"
-    data = fetch_bytes(url, timeout=180)
-    unw = tifffile.imread(io.BytesIO(data))
+    d1, d2 = pair.split("_")
+    unw = fetch_tif_cached(track, frame, d1, d2, "unw")
     return frame_average_increment(unw)
 
 

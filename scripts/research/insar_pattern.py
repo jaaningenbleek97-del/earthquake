@@ -16,7 +16,6 @@ data/eval/research/insar_los_pattern_{slug}_{feature}.csv, then insar_stage_b.py
 from __future__ import annotations
 
 import argparse
-import io
 import sys
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -24,11 +23,9 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-import tifffile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from eqpred.ingest.http import fetch_bytes  # noqa: E402
-from insar_stage_a import BASE_FILE, FRAMES, _list, PHASE_TO_MM, MIN_PIXELS  # noqa: E402
+from insar_stage_a import FRAMES, PHASE_TO_MM, MIN_PIXELS, fetch_tif_cached  # noqa: E402
 from insar_invert import list_pairs  # noqa: E402
 
 CACHE = Path("data/eval/research")
@@ -51,9 +48,8 @@ def spatial_features(unw: np.ndarray) -> dict[str, float] | None:
 
 
 def fetch_pattern(track: str, frame: str, pair: str) -> dict[str, float] | None:
-    url = f"{BASE_FILE}/{track}/{frame}/{pair}/{pair}.geo.unw.tif"
-    data = fetch_bytes(url, timeout=180)
-    unw = tifffile.imread(io.BytesIO(data))
+    d1, d2 = pair.split("_")
+    unw = fetch_tif_cached(track, frame, d1, d2, "unw")
     return spatial_features(unw)
 
 
