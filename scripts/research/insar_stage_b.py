@@ -105,9 +105,15 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--source", default="inverted", choices=["chain", "inverted"],
                     help="chain=frame-average chain, inverted=small-baseline inversion")
+    ap.add_argument("--feature", default=None, help="spatial feature (std_mm|grad_mm); "
+                    "reads insar_los_pattern_{slug}_{feature}.csv")
     args = ap.parse_args()
-    tag = "" if args.source == "chain" else "inverted_"
-    out_path = Path(f"data/eval/research/insar_stage_b_{args.source}.json")
+    if args.feature:
+        tag = "pattern_"
+        out_path = Path(f"data/eval/research/insar_stage_b_pattern_{args.feature}.json")
+    else:
+        tag = "" if args.source == "chain" else "inverted_"
+        out_path = Path(f"data/eval/research/insar_stage_b_{args.source}.json")
 
     tape2 = load_tape(None, name=TAPE_FOR_LABEL[2])
     tape1 = load_tape(None, name=TAPE_FOR_LABEL[1])
@@ -115,10 +121,15 @@ def main() -> None:
     days = pd.date_range(meta["start"], periods=int(meta["days"]), freq="D", tz="UTC")
     p2 = tape2["npz"]; p1 = tape1["npz"] if tape1 else None
 
-    results: dict = {"note": f"InSAR LOS {args.source} vs v2 mainshock label, 2015+ split",
-                     "frames": {}}
+    note = (f"InSAR LOS pattern {args.feature} vs v2 mainshock label, 2015+ split"
+            if args.feature
+            else f"InSAR LOS {args.source} vs v2 mainshock label, 2015+ split")
+    results: dict = {"note": note, "frames": {}}
     for slug, region in FRAME_TO_REGION.items():
-        csv = Path(f"data/eval/research/insar_los_{tag}{slug}.csv")
+        if args.feature:
+            csv = Path(f"data/eval/research/insar_los_pattern_{slug}_{args.feature}.csv")
+        else:
+            csv = Path(f"data/eval/research/insar_los_{tag}{slug}.csv")
         if not csv.exists():
             results["frames"][slug] = {"missing": True}
             print(f"{slug}: no CSV yet")
