@@ -130,6 +130,17 @@ representation. Tested here: short-window spectral-shape/distribution summaries 
 two stations at one fixed UTC hour, linear offset logistic, 2014–2018 fit.
 Status: interim negative; see the completed-collection rerun below.
 
+## Later methodological correction — robustness audit v2
+
+The historical scores below are preserved, but their incremental-skill/coda
+interpretation is superseded by `docs/raw-waveform-robustness-v2.md` and
+`data/eval/research/raw_waveform_robustness_v2/`. The old waveform/control models
+used different training and exam rows; the old coda diagnostic did not follow the
+actual selected observation timestamps. The phrase "untouched era" is incorrect:
+these historical years were explored repeatedly. Baseline miscalibration also does
+not force every candidate's skill negative. Use the paired audit's scoped finding:
+no robust incremental improvement demonstrated, not absence of all waveform signal.
+
 ## Completed-collection rerun (identical protocol, no re-tuning)
 
 Collection finished: 9,184/9,184 windows attempted, **9,073 accepted**, 111 explicit

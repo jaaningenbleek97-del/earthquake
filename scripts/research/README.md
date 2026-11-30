@@ -3,6 +3,7 @@
 Run everything with the checkout interpreter: `.venv/Scripts/python.exe`.
 
 ## Standing tools (permanent — reuse for future candidates)
+- `raw_waveform_audit.py` — reusable matched-control robustness audit: identical fit/test rows, timing/distance/publication-aware coda mask, observation-day ERA5 controls, fixed 31-day grid and 90-day blocked score uncertainty; retains input snapshots, fitted weights and per-day predictions. Post-hoc protocol: `docs/raw-waveform-robustness-v2.md`; supersedes the original runner's unmatched incremental/coda interpretation, not its frozen artifacts.
 - `raw_waveform_panel.py` — reusable research-only GeoNet waveform QA bundle: fixed 56-window panel, response calibration, spectral/distribution features, raw cache and checksums. Protocol/results: `docs/raw-waveform-stage0.md`.
 - `raw_waveform_history.py` — reusable resumable history collector: frozen 2014–2024 monthly FDSN requests, daily night windows plus Monday daytime controls; raw bytes, exact requests, metadata and per-window failures retained locally. Collection protocol: `docs/raw-waveform-history-v1.md`. No forecast scorer or live integration.
 - `raw_waveform_score.py` — reusable experimental scoring harness: availability-respecting as-of join (24 h expiry), purged era masks (2014–2018 / 2019–2021 / 2022–2024), train-only offset logistic on a fixed baseline, paired Brier/log scores, and a synthetic self-test with planted-signal, random and nuisance-proxy controls. `--self-test` only by design.
