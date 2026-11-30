@@ -33,18 +33,39 @@ WORKERS = 6
 FEATURES = ("std_mm", "grad_mm")
 
 
-def spatial_features(unw: np.ndarray) -> dict[str, float] | None:
-    """Spatial std and mean |gradient| of the unwrapped phase (radians -> mm)."""
-    ok = np.isfinite(unw) & (unw != 0)
-    if int(ok.sum()) < MIN_PIXELS:
+def spatial_features(unw: np.ndarray, rows_per_chunk: int = 128) -> dict[str, float] | None:
+    """Same spatial std/gradient equations, without full-image float64 temporaries."""
+    if unw.ndim != 2 or rows_per_chunk < 1:
+        raise ValueError('Require a 2-D image and positive block height')
+    count, mean, m2 = 0, 0., 0.
+    gradient_sum, gradient_count = 0., 0
+    previous = None
+    for start in range(0, len(unw), rows_per_chunk):
+        block = unw[start:start+rows_per_chunk].astype(np.float64)
+        valid = np.isfinite(block) & (block != 0.)
+        values = block[valid]
+        n = len(values)
+        if n:
+            average = float(values.mean())
+            moment = float(np.sum((values-average)**2))
+            delta = average-mean
+            total = count+n
+            m2 += moment+delta**2*count*n/total
+            mean += delta*n/total
+            count = total
+        block[~valid] = np.nan
+        for differences in [np.abs(np.diff(block, axis=1)), np.abs(np.diff(block, axis=0))]:
+            gradient_sum += float(np.nansum(differences))
+            gradient_count += int(np.isfinite(differences).sum())
+        if previous is not None:
+            edge = np.abs(block[0]-previous)
+            gradient_sum += float(np.nansum(edge))
+            gradient_count += int(np.isfinite(edge).sum())
+        previous = block[-1].copy()
+    if count < MIN_PIXELS:
         return None
-    uw = unw.astype(np.float64)
-    uw[~ok] = np.nan
-    std = float(np.nanstd(uw)) * PHASE_TO_MM
-    dx = np.abs(np.diff(uw, axis=1))
-    dy = np.abs(np.diff(uw, axis=0))
-    grad = float(np.nanmean(np.concatenate([dx.ravel(), dy.ravel()]))) * PHASE_TO_MM
-    return {"std_mm": std, "grad_mm": grad}
+    return {'std_mm': float(np.sqrt(m2/count))*PHASE_TO_MM,
+            'grad_mm': (gradient_sum/gradient_count)*PHASE_TO_MM if gradient_count else np.nan}
 
 
 def fetch_pattern(track: str, frame: str, pair: str) -> dict[str, float] | None:
