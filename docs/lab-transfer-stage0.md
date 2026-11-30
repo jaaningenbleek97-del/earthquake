@@ -97,3 +97,60 @@ SHA-256, bytes and timestamps. Large downloads resume to .part files and must
 match both Zenodo expected bytes and MD5 before promotion. Partial/failing bytes
 and curl logs are retained. Reusable code: scripts/research/lab_transfer.py.
 No GPU or paid-provider work is required for Stage 0.
+
+## Executed result — negative for the cheap acoustic representation
+
+All seven release files were downloaded and verified (1,651,209,080 bytes total).
+Acoustic fetching needed bounded HTTP ranges; direct transfers and 16 MB ranges
+were repeatedly cut by the server, and 1 MB ranges with resume succeeded. Every
+failed range response, partial file and curl log is retained under
+`raw/p4581_seismic_data_3mpa_stepup.hdf5.ranges/`.
+
+Prepared frames (complete cycles only, no cross-split leakage):
+- train 5,261 windows / 30 cycles; validation 3,504 / 14; cross-run test 2,826 / 16.
+- Acoustic/mechanical clocks differ by at most 0.00012 s (float32 quantization).
+- p4677 AE 600,000×512×1; p4581 AE 200,000×512×1, matching the 512-sample/ms contract.
+
+Target: seconds to the next annotated failure (mean per-cycle absolute error):
+
+- Validation: loading 3.403 s, acoustic-only 3.493 s, joint 3.454 s,
+  renewal-fixed 3.957 s, renewal-online 3.430 s.
+- Cross-run test (p4581): loading **2.483 s**, acoustic-only **4.170 s**,
+  joint **3.055 s**, renewal-fixed 2.052 s, renewal-online **1.976 s**.
+
+Paired cycle-level differences (joint minus control, 10,000 bootstrap resamples):
+- joint vs loading, validation: −0.051 s, 95% CI [−0.151, +0.049] — no gain.
+- joint vs loading, cross-run test: **−0.572 s**, 95% CI [−1.228, +0.178] — no gain.
+- joint vs renewal-online, cross-run test: −1.079 s, CI [−1.628, −0.431] — worse.
+
+Interpretation: these five fixed acoustic summaries add nothing beyond the
+mechanical/loading state, and the learned arms lose to a simple online
+inter-cycle-period baseline. That last point is a strong negative: a model with
+more inputs did worse than subtracting elapsed time from the median of the past
+five local cycle periods.
+
+Limits of the claim:
+- Kurtosis saturated at the +100 clip for most windows (heavy-tailed AE), so one of
+  five features was nearly constant — a weak representation, not a strong test.
+- Only 16 test cycles and 30 training cycles; the intervals are wide.
+- Mean-per-cycle MAE weights every cycle equally but ignores within-cycle
+  weighting choices; a different aggregation could shift magnitudes, not the sign.
+- This is a lab granular-fault analogue with annotated slips, not natural
+  earthquake prediction, and it is not the published transformer reproduction.
+- The author code fits scalers on test data; we did not, so our numbers are not
+  directly comparable to that paper's reported performance.
+
+Named consequence: do not escalate this lab-AE summary path to a deep model or to
+an Earth transfer test on the strength of this representation. A future retry would
+need a genuinely different representation (raw latency/waveform statistics or
+unsupervised learned embeddings), pre-registered against these baselines.
+
+Artifacts: `data/eval/research/lab_transfer_v2/` (prepared frames, fitted models,
+per-cycle errors, per-window predictions, results.json), `lab_transfer_v1/`
+identical earlier run, `lab_transfer_stage0/` raw release and download manifests.
+Reproduce:
+
+```
+.venv/Scripts/python.exe scripts/research/lab_transfer.py --out data/eval/research/lab_transfer_v3
+.venv/Scripts/python.exe -m pytest tests/test_lab_transfer.py -q
+```

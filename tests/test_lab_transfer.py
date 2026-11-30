@@ -187,6 +187,16 @@ def test_preparation_aligns_validation_indices_and_keeps_cycles_separate(tmp_pat
     assert frames['validation'].previous_failure.min() == 4000
     assert 'ae_log_rms' in frames['train']
     assert (tmp_path/'prepared'/'frames_ready.json').exists()
+    import subprocess
+    import sys
+    import json
+    script = Path(__file__).resolve().parents[1]/'scripts/research/lab_transfer.py'
+    result = subprocess.run([sys.executable,str(script),'--raw',str(raw),'--out',str(tmp_path/'cli'),
+                             '--mechanical-only'],capture_output=True,text=True)
+    assert result.returncode == 0, result.stderr
+    control = json.loads((tmp_path/'cli'/'benchmark'/'results.json').read_text())
+    assert control['acoustic_included'] is False
+    assert set(control['cross_run_test']['model_mae_s']) == {'loading','renewal_fixed','renewal_online'}
 
 
 def test_cli_supports_real_release_and_baseline_only_mode():

@@ -230,7 +230,7 @@ def score_cycles(frame, predictions):
     return report, per_cycle
 
 
-def benchmark_tables(train, validation, test, out):
+def benchmark_tables(train, validation, test, out, acoustic_included=True):
     import numpy as np
     import joblib
     from sklearn.ensemble import RandomForestRegressor
@@ -240,7 +240,11 @@ def benchmark_tables(train, validation, test, out):
         raise ValueError('Preserve existing benchmark; choose a new directory')
     mechanical = ['elapsed_s', 'mu', 'mu_slope', 'mu_change', 'past_period_s']
     acoustic = ['ae_log_mean_abs', 'ae_log_rms', 'ae_kurtosis', 'ae_log_energy_change', 'ae_peak_rms']
-    arms = dict(loading=mechanical, acoustic=acoustic, joint=mechanical+acoustic)
+    arms = dict(loading=mechanical)
+    if acoustic_included:
+        arms.update(acoustic=acoustic, joint=mechanical+acoustic)
+    if not acoustic_included and set(acoustic) & set(train.columns):
+        raise ValueError('Mechanical-only run received acoustic columns')
     models = {}
     for name, columns in arms.items():
         if not np.isfinite(train[columns].to_numpy()).all():
@@ -253,6 +257,7 @@ def benchmark_tables(train, validation, test, out):
     train.to_parquet(out/'training_features.parquet', index=False)
     report = dict(target='seconds to next annotated laboratory failure',
                   train_windows=len(train), train_cycles=int(train.cycle_id.nunique()),
+                  acoustic_included=bool(acoustic_included),
                   natural_earthquake_prediction_tested=False,
                   note='Fixed cheap summaries and model; no test normalization or shuffled cycle splitting')
     for name, frame in [('validation', validation), ('cross_run_test', test)]:
@@ -260,6 +265,8 @@ def benchmark_tables(train, validation, test, out):
         predictions.update(renewal_fixed=frame.renewal_fixed.to_numpy(), renewal_online=frame.renewal_online.to_numpy())
         result, errors = score_cycles(frame, predictions)
         for reference in ['renewal_fixed', 'renewal_online']:
+            if 'joint' not in errors:
+                continue
             delta = (errors[reference]-errors['joint']).to_numpy()
             rng = np.random.default_rng(0)
             sampled = delta[rng.integers(0, len(delta), size=(10000, len(delta)))].mean(axis=1)
@@ -354,4 +361,5 @@ if __name__ == '__main__':
                                   include_acoustic=not args.mechanical_only)
     print(json.dumps(info, indent=2), flush=True)
     benchmark_tables(frames['train'], frames['validation'],
-                     frames['cross_run_test'], args.out/'benchmark')
+                     frames['cross_run_test'], args.out/'benchmark',
+                     acoustic_included=not args.mechanical_only)
