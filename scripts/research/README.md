@@ -3,6 +3,8 @@
 Run everything with the checkout interpreter: `.venv/Scripts/python.exe`.
 
 ## Standing tools (permanent — reuse for future candidates)
+- `raw_waveform_panel.py` — reusable research-only GeoNet waveform QA bundle: fixed 56-window panel, response calibration, spectral/distribution features, raw cache and checksums. Protocol/results: `docs/raw-waveform-stage0.md`.
+- `raw_waveform_history.py` — reusable resumable history collector: frozen 2014–2024 monthly FDSN requests, daily night windows plus Monday daytime controls; raw bytes, exact requests, metadata and per-window failures retained locally. Collection protocol: `docs/raw-waveform-history-v1.md`. No forecast scorer or live integration.
 - `causal_refute.py` — idea 4, the causal-DAG refutation engine. Feeds any
   candidate driver→mainshock edge through a 4-test battery (detrend, sign-stability,
   aftershock-only, phase-surrogate). Output: `data/eval/research/causal_refutation.json`.
