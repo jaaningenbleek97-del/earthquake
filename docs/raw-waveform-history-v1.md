@@ -128,8 +128,30 @@ waveform information.
 Not established: that waveform morphology carries no mainshock information in any
 representation. Tested here: short-window spectral-shape/distribution summaries from
 two stations at one fixed UTC hour, linear offset logistic, 2014–2018 fit.
-Status: interim negative, to be rerun unchanged once collection and the 2022–2024
-era are complete. A single re-run of this same protocol is not a new sweep.
+Status: interim negative; see the completed-collection rerun below.
+
+## Completed-collection rerun (identical protocol, no re-tuning)
+
+Collection finished: 9,184/9,184 windows attempted, **9,073 accepted**, 111 explicit
+errors, 346,918,319 raw bytes retained. Rerun output:
+`data/eval/research/raw_waveform_scores_final1/`; the 2022–2024 guard rail now has
+99% feature coverage (n=1,056).
+
+- v2 development (2019–2021): waveform −0.2566 vs nuisance −0.2577, intercept −0.0179.
+- v2 historical check (2022–2024): waveform **−0.3765**, nuisance **−0.3325**,
+  intercept-only **+0.0081**; per-station BFZ −0.3653, PUZ −0.3668.
+- v1: development −0.3547 vs nuisance −0.3445; historical −0.3763 vs −0.3244.
+- Coda-masked historical subset: −0.4373 (v2, n=246).
+
+Verdict: **negative for this representation.** With the full record, the waveform
+model is not merely indistinguishable from the calendar-nuisance control in the
+untouched era — it is 0.044 Brier skill *worse*, i.e. the eight waveform columns add
+variance without signal. Nothing here supports a precursor claim.
+
+Tape calibration note (applies to the frozen answer key, not to waveforms): the
+usual-rate baseline averages 31.2% in 2022–2024 against an observed 27.8%, and 27.3%
+against 35.6% in 2019–2021 — a regime shift that makes baseline-relative Brier
+negative for most candidate models in both eras.
 
 ```
 .venv/Scripts/python.exe scripts/research/raw_waveform_score.py --self-test --out data/eval/research/raw_waveform_scorer_selftest_v1
