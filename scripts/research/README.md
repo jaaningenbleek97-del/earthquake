@@ -5,6 +5,8 @@ Run everything with the checkout interpreter: `.venv/Scripts/python.exe`.
 ## Standing tools (permanent — reuse for future candidates)
 - `raw_waveform_panel.py` — reusable research-only GeoNet waveform QA bundle: fixed 56-window panel, response calibration, spectral/distribution features, raw cache and checksums. Protocol/results: `docs/raw-waveform-stage0.md`.
 - `raw_waveform_history.py` — reusable resumable history collector: frozen 2014–2024 monthly FDSN requests, daily night windows plus Monday daytime controls; raw bytes, exact requests, metadata and per-window failures retained locally. Collection protocol: `docs/raw-waveform-history-v1.md`. No forecast scorer or live integration.
+- `raw_waveform_score.py` — reusable experimental scoring harness: availability-respecting as-of join (24 h expiry), purged era masks (2014–2018 / 2019–2021 / 2022–2024), train-only offset logistic on a fixed baseline, paired Brier/log scores, and a synthetic self-test with planted-signal, random and nuisance-proxy controls. `--self-test` only by design.
+- `raw_waveform_run.py` — one-off probe runner that joins the frozen waveform collection to the frozen v1/v2 30-day Hikurangi answer keys, with calendar-nuisance, intercept-only and coda-mask controls. Interim result recorded in `docs/raw-waveform-history-v1.md`; not wired live.
 - `causal_refute.py` — idea 4, the causal-DAG refutation engine. Feeds any
   candidate driver→mainshock edge through a 4-test battery (detrend, sign-stability,
   aftershock-only, phase-surrogate). Output: `data/eval/research/causal_refutation.json`.

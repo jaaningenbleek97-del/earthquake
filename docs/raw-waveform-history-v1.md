@@ -84,3 +84,55 @@ Read-only ownership check before collection: Windows eqpred daily/weekly/score
 scheduled tasks were Ready (not running). The default Hermes cron file did not
 contain the historical daily/weekly IDs; no project daily/weekly cron owner was
 found there. No scheduler state was changed; preserve enabled Windows daily cards.
+
+## Interim scoring run (collection ~81% complete) — no incremental skill
+
+Harness: `scripts/research/raw_waveform_score.py` (as-of join, purged era masks,
+train-only offset logistic, paired Brier/log scores) and
+`scripts/research/raw_waveform_run.py`. Executed output:
+`data/eval/research/raw_waveform_scores_interim3/` (interim1/2 preserved: they
+contain a coda-mask unit bug and median-imputed historical rows, so do not use them).
+
+Harness self-test (`raw_waveform_scorer_selftest_v1/self_test.json`, status passed):
+planted synthetic signal Brier skill 0.547; pure-random feature −0.0002; a weather
+proxy added beside weather −0.0002 (i.e. the harness does not manufacture skill).
+Positive plumbing control on the real tape (label deliberately fed as a feature)
+recovered Brier skill 1.000 — the join/fit/score path works on real data.
+
+Real-data result, Hikurangi M5+ 30-day, night windows only, features
+`log rms`, `log low/mid band ratio`, `log high/mid band ratio`, `excess kurtosis`
+per station, plus fixed calendar nuisance terms (annual/semiannual harmonics, weekday):
+
+- v2 development era (2019–2021), 1,066 issue days:
+  waveform model Brier skill **−0.2566**, log gain −0.2815;
+  calendar-nuisance-only control **−0.2577**; intercept-only recalibration **−0.0179**.
+- v1 development era: waveform **−0.3547** vs nuisance **−0.3445**.
+- Per-station models were equally negative (BFZ −0.2655, PUZ −0.2609, v2 dev).
+- Coda-contaminated subset excluded (M≥5 within 24 h before the feature window):
+  still negative (v2 dev −0.3652 on n=217).
+- Historical 2022–2024 guard rail: only 311 usable rows so far; **not usable** and
+  reported for completeness only.
+
+Reading: the waveform features add essentially nothing over calendar nuisance
+(+0.001 Brier skill, i.e. noise) and both are markedly worse than a plain
+intercept recalibration. That is a negative interim result for this representation.
+
+Caveat that applies to every model here, including the frozen baseline: in the
+2019–2021 development era the observed 30-day rate was 35.6% while the tape's
+usual-rate baseline averaged 27.3% (train era: 25.8% observed vs 28.3% predicted).
+The era is a regime shift, so baseline-relative Brier is negative for almost any
+model and the informative comparison is model-versus-control, not model-versus-baseline.
+This is a property of the frozen answer key and era, not evidence for or against
+waveform information.
+
+Not established: that waveform morphology carries no mainshock information in any
+representation. Tested here: short-window spectral-shape/distribution summaries from
+two stations at one fixed UTC hour, linear offset logistic, 2014–2018 fit.
+Status: interim negative, to be rerun unchanged once collection and the 2022–2024
+era are complete. A single re-run of this same protocol is not a new sweep.
+
+```
+.venv/Scripts/python.exe scripts/research/raw_waveform_score.py --self-test --out data/eval/research/raw_waveform_scorer_selftest_v1
+.venv/Scripts/python.exe scripts/research/raw_waveform_run.py --out data/eval/research/raw_waveform_scores_interim3
+.venv/Scripts/python.exe -m pytest tests/test_raw_waveform_score.py tests/test_raw_waveform_panel.py tests/test_raw_waveform_history.py -q
+```
