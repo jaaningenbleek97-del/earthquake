@@ -18,10 +18,11 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import tifffile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from insar_pattern import FEATURES, spatial_features  # noqa: E402
-from insar_stage_a import FRAMES, fetch_tif_cached  # noqa: E402
+from insar_stage_a import FRAMES, RAW_DIR, fetch_tif_cached  # noqa: E402
 
 CACHE = Path("data/eval/research")
 DEFAULT_FLOOR_GIB = 25.0
@@ -44,10 +45,12 @@ def merge_patch(base: pd.DataFrame, patch: pd.DataFrame) -> pd.DataFrame:
 def derive_series(frame: pd.DataFrame, feature: str) -> pd.DataFrame:
     by_end: dict[str, list[float]] = defaultdict(list)
     for row in frame.itertuples():
-        value = getattr(row,feature)
-        by_end[row.pair.split('_')[1]].append(float(value))
-    rows = [dict(epoch=pd.Timestamp(e,tz='UTC'),los_mm=float(np.mean(v)))
-            for e,v in sorted(by_end.items()) if v]
+        value = getattr(row, feature)
+        epoch_values = by_end[row.pair.split('_')[1]]
+        if np.isfinite(value):
+            epoch_values.append(float(value))
+    rows = [dict(epoch=pd.Timestamp(e,tz='UTC'), los_mm=float(np.mean(v)) if v else np.nan)
+            for e, v in sorted(by_end.items())]
     return pd.DataFrame(rows).sort_values('epoch') if rows else pd.DataFrame(columns=['epoch','los_mm'])
 
 
@@ -60,13 +63,21 @@ def missing_pairs(slug: str, patch: pd.DataFrame | None) -> list[str]:
     return [p for p in base.loc[base[list(FEATURES)].isna().any(axis=1),'pair'].tolist() if p not in have]
 
 
-def fetch_one(track: str, frame: str, pair: str) -> dict | None:
+def fetch_one(track: str, frame: str, pair: str, *, cache_only: bool = False) -> dict | None:
     d1,d2 = pair.split('_')
     try:
-        unw = fetch_tif_cached(track,frame,d1,d2,'unw')
+        if cache_only:
+            local = RAW_DIR / track / frame / f'{pair}.geo.unw.tif'
+            if not local.is_file():
+                return None
+            unw = tifffile.imread(local)
+        else:
+            unw = fetch_tif_cached(track,frame,d1,d2,'unw')
         feats = spatial_features(unw)
         del unw
-        return None if feats is None else dict(pair=pair,**feats)
+        if feats is None or not all(np.isfinite(feats[f]) for f in FEATURES):
+            raise ValueError('Raster has insufficient usable phase pixels or gradients')
+        return dict(pair=pair, **feats)
     except Exception as exc:  # noqa: BLE001 — record and continue
         print(f'    {pair}: fetch failed ({type(exc).__name__}: {exc})',flush=True)
         log = CACHE/'gap_repair_failures.jsonl'
@@ -81,6 +92,7 @@ def main() -> None:
     ap.add_argument('--slug',required=True,choices=[s for _t,_f,s in FRAMES])
     ap.add_argument('--limit',type=int,default=None,help='stop after N successful pairs')
     ap.add_argument('--floor-gib',type=float,default=DEFAULT_FLOOR_GIB)
+    ap.add_argument('--cache-only', action='store_true', help='retry from local GeoTIFFs without network')
     args = ap.parse_args()
     import shutil
     check_space(shutil.disk_usage(CACHE).free,args.floor_gib)
@@ -95,7 +107,7 @@ def main() -> None:
             print('limit reached',flush=True)
             break
         check_space(shutil.disk_usage(CACHE).free,args.floor_gib)
-        row = fetch_one(track,frame,pair)
+        row = fetch_one(track,frame,pair,cache_only=args.cache_only)
         if row is None:
             continue
         frame_row = pd.DataFrame([row])

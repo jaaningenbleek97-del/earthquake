@@ -55,4 +55,21 @@ NaN means that pair never produced a usable feature. Counts when the repair star
   against the `_gappatched` series for that.
 - A repaired network still uses frame-average spatial statistics, not a full 2-D
   displacement model, and remains vulnerable to atmosphere and unwrapping errors.
-- Pairs that CEDA genuinely does not process cannot be repaired; they stay recorded.
+- Pairs with no usable unwrapped phase cannot be repaired from that raster; they stay recorded.
+
+## Cache-only follow-up
+
+Run `.venv/Scripts/python.exe scripts/research/insar_gap_fill.py --slug alpine --cache-only`
+(or `--slug hikurangi`) when the archive cannot be reached. The local Alpine TIFF
+`20221226_20230224` matched its existing download-manifest hash and yielded finite
+features. Alpine now has 415/449 recovered; 33 remaining pairs lack a cached TIFF
+and one cached TIFF has insufficient usable phase. Both outstanding Hikurangi TIFFs
+are present but all pixels are non-finite. The CEDA, DAP and JASMIN range probes
+failed before returning HTTP status; that does not establish upstream file absence.
+
+Epoch means now use surviving finite pair values without imputing missing pairs;
+only an epoch with no valid pair remains NaN. Among the patched files, each Alpine
+feature went from 182 to 207 valid epochs out of 208, and each Hikurangi feature
+from 172 to 173 out of 173. Prior epoch outputs, test/run logs and the range probe
+receipts are kept in `data/eval/research/gap_repair_v1/`. Frozen inputs were not
+changed.

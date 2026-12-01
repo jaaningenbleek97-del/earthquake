@@ -29,6 +29,15 @@ def test_patch_overrides_dirty_rows_and_series_is_recomputed():
     assert base.std_mm.isna().sum() == 1
 
 
+def test_incomplete_pairs_do_not_blank_a_valid_epoch_or_fill_an_empty_epoch():
+    m = load()
+    frame = pd.DataFrame(dict(pair=['20200101_20200125', '20200113_20200125', '20200113_20200206'],
+                              std_mm=[3., float('nan'), float('nan')]))
+    series = m.derive_series(frame, 'std_mm')
+    assert series.los_mm.iloc[0] == 3.
+    assert pd.isna(series.los_mm.iloc[1])
+
+
 def test_disk_guard_refuses_to_start_below_floor(tmp_path):
     m = load()
     assert hasattr(m,'check_space'), 'Disk guard missing'
@@ -39,3 +48,19 @@ def test_disk_guard_refuses_to_start_below_floor(tmp_path):
         assert 'free space' in str(exc)
     else:
         raise AssertionError('Disk guard did not stop a low-space run')
+
+
+def test_cache_only_recovers_valid_raster_without_fetching_missing_pair(tmp_path, monkeypatch):
+    import numpy as np
+    import tifffile
+
+    m = load()
+    monkeypatch.setattr(m, 'RAW_DIR', tmp_path, raising=False)
+    t, f = '52', 'frame'
+    p = tmp_path / t / f / '20200101_20200113.geo.unw.tif'
+    p.parent.mkdir(parents=True)
+    image = np.arange(400, dtype='float32').reshape(20, 20)
+    tifffile.imwrite(p, image)
+    monkeypatch.setattr(m, 'fetch_tif_cached', lambda *_: (_ for _ in ()).throw(AssertionError('network called')))
+    assert m.fetch_one(t, f, '20200101_20200113', cache_only=True) == dict(pair='20200101_20200113', **m.spatial_features(image))
+    assert m.fetch_one(t, f, '20200113_20200125', cache_only=True) is None
