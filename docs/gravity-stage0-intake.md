@@ -38,6 +38,10 @@ The original spherical-harmonic route remains untested locally. Before a numeric
 
 No GNSS/strain/slow-slip feature is being built. The new paper's GNSS result is independent published evidence only.
 
+## Execution follow-up / existing-source clarification
+
+The subsequent live audit found that the app already has `csr.grace`: 109 raw mascon-mean rows (observed 2016-01-01 through 2026-06-01) and 37 GRACE-derived feature columns. The new experiment is the published **directional spherical-harmonic gradient recipe**, not the first use of gravity measurements in this app. The earlier absence of a named GRACE ranked strategy did not establish absence of GRACE features. Build and actual test records continue in `docs/gravity-replication-v1.md`.
+
 ## Local artifacts and limitations
 
 `data/eval/research/gravity_stage0_v1/` retains the original positive-study PDF, HTTP headers and curl diagnostics, publisher block page, Crossref JSON metadata/abstract, retrieval-service text and errors, search discovery results, archive documentation and a SHA-256 intake manifest. Text extraction of the positive PDF is truncated; the entire raw PDF is retained. Some data-access pages are blocked or intermittently unavailable. No Earth gravity coefficients, fitted prediction model, numerical earthquake score or prospective card have been produced in this intake.
