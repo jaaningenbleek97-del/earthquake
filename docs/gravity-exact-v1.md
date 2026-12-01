@@ -43,3 +43,24 @@ Reproduce using `scripts/research/gravity_exact_gate.py` and `tests/test_gravity
 Raw CMR and release listings, checksums, exact date-by-date eligibility, failed
 and passing tests, and JSON summary are in `data/eval/research/gravity_exact_v1/`.
 The existing worldwide result remains a retrospective comparison only.
+
+## Follow-up: historical directional endpoint gate executed
+
+The known-case check recomputed the §3.2-style six- and twelve-calendar-month
+residuals, Gaussian reference tails (1/99% GRGS, 5/95% CSR) and same-sign
+intersection on the cached 49-point directional maps. It uses the explicit
+missing-month policy and even-window convention in `gravity_panet_endpoint.py`;
+this is not a complete replication of the published spatial/ocean workflow.
+The known positive lobe at 142°E, 44°N in February 2011 passes both windows in
+both solutions: 1200 km Az2 **+0.03995 mE GRGS / +0.03795 mE CSR**, 1400 km
+**+0.03482 / +0.03077 mE**. At 1200 km, 14 of 49 regional cells pass with the
+same sign in both solutions. These numbers describe a known case only; neither
+published-vintage availability before the quake nor forecast power is shown.
+
+A fresh public download archived the four matched September 2026 CSR/GFZ GSM
+and GAD products with local receipt UTC times and SHA-256. That is an input
+capture demonstration, not an issued experimental watch, an active scheduler,
+or a complete forward test. Still missing: frozen alarm rule, validated ocean
+restoration and cluster stage, and new forecast outcomes. Do not report a score
+or backdate a prediction. Local evidence and test logs are in
+`data/eval/research/gravity_panet_endpoint_v1/`.

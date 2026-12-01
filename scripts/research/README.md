@@ -3,6 +3,7 @@
 Run everything with the checkout interpreter: `.venv/Scripts/python.exe`.
 
 ## Standing tools (permanent — reuse for future candidates)
+- `gravity_panet_endpoint.py` — regional known-case replay of the dual-window directional anomaly gate; no forecast score. See `docs/gravity-exact-v1.md`.
 - `gravity_exact_gate.py` — timestamp and exact-byte CMR checksum audit for retrospective GRACE-FO replay; not a forecast scorer. Protocol: `docs/gravity-exact-v1.md`.
 - `gravity_broad_{inputs,fields,panel,controls,score,verify,inject}.py` — reusable GRACE research bundle: attributed raw-byte receipts, worldwide Fortran tensor reconstruction, tectonic-geometry-only station panel, signed injection controls, matched catalog-vs-gravity scoring and independent replay. Scope and audit paths: `docs/gravity-broad-v1.md`. The detection controls are not prediction scores.
 - `gravity_replication.py` — reusable research-only GRGS/ICGEM coefficient validation, raw-byte/provenance cache, original-Fortran output reader and train-only seasonal nuisance fit. Real 96-month × two-centre regional reconstruction is documented in `docs/gravity-replication-v1.md`; executable command records, original scientific sources, compiler and outputs remain under `data/eval/research/gravity_replication_v1/`. No live forecast integration.
