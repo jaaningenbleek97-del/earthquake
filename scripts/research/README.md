@@ -3,6 +3,7 @@
 Run everything with the checkout interpreter: `.venv/Scripts/python.exe`.
 
 ## Standing tools (permanent — reuse for future candidates)
+- `gravity_panet_authors_replay.py` — checked wrapper for Panet's released temporal Fortran and a regional cluster-overlap diagnostic, historical case only; see `docs/gravity-exact-v1.md`.
 - `gravity_panet_endpoint.py` — regional known-case replay of the dual-window directional anomaly gate; no forecast score. See `docs/gravity-exact-v1.md`.
 - `gravity_exact_gate.py` — timestamp and exact-byte CMR checksum audit for retrospective GRACE-FO replay; not a forecast scorer. Protocol: `docs/gravity-exact-v1.md`.
 - `gravity_broad_{inputs,fields,panel,controls,score,verify,inject}.py` — reusable GRACE research bundle: attributed raw-byte receipts, worldwide Fortran tensor reconstruction, tectonic-geometry-only station panel, signed injection controls, matched catalog-vs-gravity scoring and independent replay. Scope and audit paths: `docs/gravity-broad-v1.md`. The detection controls are not prediction scores.

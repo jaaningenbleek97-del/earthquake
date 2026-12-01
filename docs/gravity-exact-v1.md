@@ -64,3 +64,28 @@ or a complete forward test. Still missing: frozen alarm rule, validated ocean
 restoration and cluster stage, and new forecast outcomes. Do not report a score
 or backdate a prediction. Local evidence and test logs are in
 `data/eval/research/gravity_panet_endpoint_v1/`.
+
+## Authors' implementation replay — historical Tohoku only
+
+Downloaded the CC BY 4.0 [temporal Fortran](https://doi.org/10.6084/m9.figshare.20255487)
+and [cluster MATLAB](https://doi.org/10.6084/m9.figshare.20267925) releases and
+verified the publisher's size and MD5 for both. Originals, fetch receipts and
+build/run logs are under `data/eval/research/gravity_panet_cluster_v1/`. Ran the
+original temporal arithmetic on the cached regional Az2 series, adding a single
+bounds guard on a printed diagnostic in a separate build copy. The distributed
+program leaves interpolation disabled and includes the centre value twice in
+its running sum before dividing by N; we retained this source behavior and
+stored the earlier paper-text approximation separately. Nominal observation
+months and cached nuisance removal are still local choices, not exact inputs
+used by the paper.
+
+At 142°E, 44°N, in February 2011, the author's six-/twelve-month code with the
+published Gaussian cuts retained the positive lobe in both centres at 1200 km:
+**+0.04315 mE GRGS / +0.03785 mE CSR**. A Python regional implementation of
+the authors' eight-neighbour overlap calculation found a positive overlap on
+15 cells (weight by cos latitude; 79.1% and 100% of the respective clusters'
+integrated amplitudes). This is not a global overlap result or an ocean check:
+the grid is clipped, the MATLAB scripts were inspected but not executed, and
+the two inputs have no ocean field restored. Neither prior product availability
+nor forecast skill was tested here. Run `gravity_panet_authors_replay.py` against
+a fresh copy of the experiment directory containing `authors/` to replay.
