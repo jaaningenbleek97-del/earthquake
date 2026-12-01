@@ -75,6 +75,78 @@ alarm comparison. Do not substitute the injection table for an earthquake score.
   sites or time/placebo blocks to assess specificity, and short-memory plus seasonal
   nuisance controls. Physics detection and forecast increments are separate gates.
 
-The catalog-only comparison and worldwide pre-earthquake scoring are not completed
-at this checkpoint. Native Follow-On synthesis and a sanitized method review were
-started separately; exact execution logs remain under `gravity_broad_v1/`.
+The catalog-only comparison and worldwide pre-earthquake scoring were not completed
+at the preceding checkpoint. The native Follow-On synthesis and a sanitized method
+review have since finished; exact logs remain under `gravity_broad_v1/`.
+
+## Completed worldwide forecast comparison — no reliable predictive lift
+
+`forecast_v2/forecast_results.json` and matched per-issue parquet predictions are
+from **750 verified monthly reconstructions** (394 original/AIUB plus 356 native
+CSR/GFZ GSM and GAD; counts include ocean controls, not 750 independent months).
+A total of 103 geometry-only stations were fixed, 98 for the non-NZ fit/test and 5
+held out for NZ. The comparison used only common, finite issue rows. Fit was 2008
+through one outcome horizon before January 2013, original-era evaluation 2013–May
+2016, and frozen-weight Follow-On evaluation 2022 onward. Source-wise seasonal
+fits used only early years; incoming foreground windows were matched at the 15th
+of each month, observation end + assumed 60 days, expiring after a further 45 days.
+A site within 750 km of a prior known shallow M7.5+ was excluded for 180 days in
+primary scoring; matched 90-day latency and no-mask diagnostics are retained.
+The early `forecast_v1/` attempt hit a runtime timeout; its partial artifacts were
+preserved. Vectorized labels and verified known-at-issue post-mask behavior in v2.
+
+Primary M7.5+ / 90-day comparison:
+
+- Original GRACE: **3,028** matched station-months, **6** distinct test mainshocks,
+  **11** distinct training mainshocks. Catalog-only log loss **0.0314592**, signed
+  **0.0317477** (0.92% worse); Brier worsened. At 150 false-alert windows both
+  caught **2 of 6** distinct events. Energy and parallel orientation also worsened
+  log loss, despite the energy arm's higher AUROC.
+- Follow-On: **4,418** matched station-months, **8** distinct test mainshocks.
+  Catalog-only log loss **0.0286438**, signed **0.0284965** (0.51% better), but
+  Brier slightly worse and both caught **1 of 8** at 219 false-alert windows. The
+  small log-loss gain was not reliably better than year-shifted alignment on
+  matched subsets and reversed at 90-day assumed latency. The year-block interval
+  for the gain crosses zero; with few years it is not a strong inferential test.
+  Unsigned energy and along-trench orientation added no primary log-loss skill.
+- Separate matched ocean + soil-moisture sensitivity (4,234 rows, 8 events):
+  log loss **0.0296631 catalog**, **0.0294935 raw signed**, **0.0297160** after an
+  outcome-free CPC/GAD nuisance adjustment. At the same 210 false-alert windows
+  all caught one event. This does not establish water/ocean as the cause; it shows
+  the slight raw gain did not survive this nuisance adjustment. This is not a
+  fully independent passive-margin or total-water-storage control.
+- Frozen model centre substitution on identical rows: both original-era centres
+  worsened log loss; on Follow-On CSR and GFZ individually reproduced the small
+  log-loss gain and worse Brier/unchanged event hits. They share satellite data
+  and their anomaly scores correlated at 0.992 on this panel. These are different
+  processing solutions, not independent observations.
+- The **30-day** M7.5+ signed changes were negligible, and event hits were the same.
+  **M8+** had only one eligible train event under the matching/censoring rules,
+  below the train support gate; no fitted-model result claimed (2 original-era,
+  1 Follow-On test case in the scored-coverage accounting). **NZ transfer**: one
+  distinct M7.5+ case, Dusky Sound `usp000gz8j`, neither model alerted at 32 false
+  alert windows; no precision to infer NZ skill. The quoted fixed false-alarm
+  counts are an outcome-conditioned rank diagnostic, not a deployment threshold.
+
+## Verification and what the experiment establishes
+
+- `verification_v2/verification.json` independently replays Brier, log loss and
+  AUROC with sklearn and checks distinct alerts directly from saved predictions.
+- `coefficient_injections_v2/verification.json`: three fixed Japan/Chile/NZ
+  templates, 4 months and 2 processing centres, both signs. All **48/48** injected
+  signs recovered through the original Fortran, max projection error **2.4e-12 mE**.
+  The templates were scaled to a specified projection before adding to backgrounds;
+  that checks the coefficient-to-score path, not real-event sensitivity. The failed
+  initial mirrored-longitude synthetic case is preserved; conversion from scipy's
+  phase convention was corrected, and a geographic peak check added.
+- Antigravity packet and verified result are staged under `methods_review/`. The
+  review's major concerns are logged: unknown product vintages, overlapping windows,
+  few independent shocks, postseismic leakage, and coastal nuisance. Year-shift,
+  orthogonal direction, native two-centre replay, source attribution sensitivity,
+  coefficient injection and longer latency were tested. Matched passive-margin
+  controls and the paper's complete exact filter and global scan were not run.
+- This experiment is **negative for robust predictive lift for the tested field
+  scores**. It is not evidence that gravity cannot measure earthquakes or that
+  every possible preseismic gravity signature is absent. No prospective replay is
+  available from these reprocessed vintages; no live forecast, schedule, model,
+  card or ledger was touched.
