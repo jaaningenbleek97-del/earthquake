@@ -3,6 +3,7 @@
 Run everything with the checkout interpreter: `.venv/Scripts/python.exe`.
 
 ## Standing tools (permanent — reuse for future candidates)
+- `gravity_ocean_control.py` and `gravity_ocean_vintage_audit.py` — matched native GSM/GAD directional maps, same-site/year controls and byte-specific publication timing for apparent precursors; see `docs/gravity-ocean-control-v1.md`.
 - `gravity_panet_authors_replay.py` — checked wrapper for Panet's released temporal Fortran and a regional cluster-overlap diagnostic, historical case only; see `docs/gravity-exact-v1.md`.
 - `gravity_panet_endpoint.py` — regional known-case replay of the dual-window directional anomaly gate; no forecast score. See `docs/gravity-exact-v1.md`.
 - `gravity_exact_gate.py` — timestamp and exact-byte CMR checksum audit for retrospective GRACE-FO replay; not a forecast scorer. Protocol: `docs/gravity-exact-v1.md`.

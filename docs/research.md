@@ -126,6 +126,8 @@ Prefer these URLs when implementing connectors.
 
 - **Panet directional gravity follow-up — not scored (rule specification and vintage gate).** The paper supplies a Tohoku anomaly-map workflow but no universal earthquake alarm; beyond Tohoku it explicitly calls for adapting frame orientations and scales. All 178 archived native Follow-On GSM files matched NASA CMR by SHA-512. Of 49 monthly test dates, 49 had pairs under assumed 60-day delay, 12 by actual product creation and 11 by checksum-matched CMR revision date, with only 3 prior test events overlapping archive-supported dates. This is not a new skill result. Details: `docs/gravity-exact-v1.md` and `data/eval/research/gravity_exact_v1/`.
 
+- **Follow-On directional ocean-restoration check — no usable pre-event hit for these vintages.** On 48 exploratory 1200-km maps, 2/8 mainshocks had same-sign anomalies in both processing centres with and without ocean pressure restored (vs 2/24 nonzero quiet station-months). Both sets of exact gravity products were created after the quake, and one anomaly is the same window as a post-event signal from an earlier M7.5 only ~16 km away. Post-event screen 1/7, not useful as a general detector. See `docs/gravity-ocean-control-v1.md`; audit artifacts in `data/eval/research/gravity_ocean_control_v1/`.
+
 ## Public APIs for Wave 1 connectors
 
 | Source | Base URL | Use |
