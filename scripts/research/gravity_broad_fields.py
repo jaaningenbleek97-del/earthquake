@@ -104,11 +104,17 @@ def native_plan(root, raw_dir):
             raise ValueError(f'Insufficient archived products for {source}: {len(ch)}')
         folder = root/'native_inputs'/source
         folder.mkdir(parents=True)
-        origin = ch[0][1][:, 2:]
+        # The first iteration differences the origin month to zero. Keep its
+        # reference independent of the coefficient arrays being processed.
+        keys = ch[0][1][:, :2].copy()
+        origin = ch[0][1][:, 2:].copy()
+        origin.setflags(write=False)
         for row, coeff in ch:
+            if not np.array_equal(coeff[:, :2], keys):
+                raise ValueError(f'Native harmonic order changed: {row["archive_member"]}')
             path = folder/(row['window_id']+'.txt')
-            coeff[:, 2:] = coeff[:, 2:]-origin
-            np.savetxt(path, coeff, fmt=['%d','%d','%.17e','%.17e'])
+            relative = np.column_stack((keys, coeff[:, 2:] - origin))
+            np.savetxt(path, relative, fmt=['%d','%d','%.17e','%.17e'])
             plan.append(dict(row, coefficients_path=str(path), input_sha256=sha(path)))
     if set(histories) != {'gfz_fo','csr_fo','gfz_fo_ocean','csr_fo_ocean'}:
         raise ValueError('Missing one or more native processing streams')

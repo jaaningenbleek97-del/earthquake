@@ -38,3 +38,30 @@ GRCOF2 1 0 0 0
     assert row['source'] == 'csr_fo'
     assert datetime.fromisoformat(row['observed_end_exclusive']) == datetime(2018, 7, 1, tzinfo=timezone.utc)
     assert cs[2].tolist() == [1., 1., 3e-6, 4e-6]
+
+
+def test_native_plan_keeps_a_fixed_first_month_reference(tmp_path):
+    import gzip
+
+    import numpy as np
+    import pytest
+
+    from gravity_broad_fields import native_coefficients, native_plan, sha
+
+    root = Path(__file__).resolve().parents[1]
+    archive = root/'data/eval/research/gravity_broad_v1/isdc_products'
+    if not (archive/'download_manifest.jsonl').exists():
+        pytest.skip('local native coefficient archive not installed')
+    plan = native_plan(tmp_path, archive)
+    rows = [row for row in plan if row['source'] == 'csr_fo'][:2]
+    assert len(rows) == 2
+    coefficients = []
+    for row in rows:
+        product = row['archive_member']
+        with gzip.open(archive/product, 'rt', encoding='utf8') as f:
+            coefficients.append(native_coefficients(product, f.read())[1])
+        assert sha(row['coefficients_path']) == row['input_sha256']
+    first, second = coefficients
+    np.testing.assert_array_equal(first[:, :2], second[:, :2])
+    np.testing.assert_array_equal(np.loadtxt(rows[0]['coefficients_path'])[:, 2:], 0)
+    np.testing.assert_array_equal(np.loadtxt(rows[1]['coefficients_path'])[:, 2:], second[:, 2:] - first[:, 2:])
