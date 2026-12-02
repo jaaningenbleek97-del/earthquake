@@ -175,6 +175,21 @@ The counterfactual is a diagnostic, not a reissue, and is not a substitute outco
 #   --catalog <later-vintage-catalog> --manifest <provenance.json> --out <new-dir>
 ```
 
+## Independent methods review (synthetic, packet only)
+
+Antigravity's Neon Orchestrator reviewed a synthetic analogue, not the checkout
+(conversation `8fc7986f-9186-4536-aa3f-073b2d26f291`). It distinguished truly
+shift-invariant calculations on an internally consistent later segment from the
+nuisance fit that included the anomalous zero month. The latter must be refit on
+coherent fields. It recommended independently calculating `Ct - C0` for one
+archived and one recent month and comparing both to their saved coefficients,
+then checking continuous scores at nonsaturated alert budgets. The supplementary
+readback (`verify_native_origin.py`, `native_origin_verification.log`) did that
+coefficient check on checksum-verified CSR GSM bytes: the December 2025 stored
+error is the origin to within 1.62e-27 (max absolute), while the January 2026
+stored coefficients match `Ct - C0` exactly. The packet and receipt are saved in
+`data/eval/research/gravity_shadow_audit_v1/methods_review/`.
+
 Artifacts: `data/eval/research/gravity_shadow_audit_v1/audit.json` (all numbers above,
 including the counterfactual input manifest and engine hash), `counterfactual/` (the four
 origin coefficient files, field outputs and verification receipts), `tests_red.log`,
