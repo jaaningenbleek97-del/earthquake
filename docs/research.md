@@ -128,6 +128,9 @@ Prefer these URLs when implementing connectors.
 
 - **Follow-On directional ocean-restoration check — no usable pre-event hit for these vintages.** On 48 exploratory 1200-km maps, 2/8 mainshocks had same-sign anomalies in both processing centres with and without ocean pressure restored (vs 2/24 nonzero quiet station-months). Both sets of exact gravity products were created after the quake, and one anomaly is the same window as a post-event signal from an earlier M7.5 only ~16 km away. Post-event screen 1/7, not useful as a general detector. See `docs/gravity-ocean-control-v1.md`; audit artifacts in `data/eval/research/gravity_ocean_control_v1/`.
 
+- **GRACE shadow v1 saturation — pipeline artifact, not a skill result.** Outcome-blind replay reproduced all 103 stored station scores. An aliased first-month coefficient array left later archived GSM fields absolute while newer shadow inputs were correctly differenced, causing a discontinuity and a spurious nuisance trend. The issued 88/89 covered-site alerts are non-informative. Preserve the issue; do not pool it into skill or issue another v1 on these inputs. The worldwide native-field and ocean-control detector scores also use the suspect archive and are not clean tests until independently replayed on consistent fields. See `docs/gravity-shadow-audit-v1.md`.
+- **Repaired NZ InSAR spatial features — no robust gain.** On matched weekly rows with 30-day v2 mainshock targets and an assumed 30-day release delay, the original and patched scalar features both lost to catalog climatology on all four primary comparisons (Alpine and Hikurangi, std and gradient). All paired 95% blocked intervals include zero. Hawke’s Bay had no frozen regional label and was not scored. This tests the repaired scalar features, not full 2-D InSAR. See `docs/insar-gap-score.md`.
+
 ## Public APIs for Wave 1 connectors
 
 | Source | Base URL | Use |

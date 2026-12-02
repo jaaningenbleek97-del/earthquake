@@ -1,5 +1,10 @@
 # Follow-On directional gravity — ocean sensitivity and event controls
 
+**Later quality finding:** This run reads the native-field archive affected by the
+origin-aliasing defect documented in `docs/gravity-shadow-audit-v1.md`. The reported
+detector counts are historical outputs, not a clean test until replayed. The archived
+product timestamps still rule out the two logged candidates as issue-time hits.
+
 Fixed before examining scores for this run. Research only, no forecasts issued.
 Use the archived 1200-km degree-80 CSR/GFZ GSM tensors and matched GAD tensors.
 Match all four streams by exact native filename window ID; use the latest closed

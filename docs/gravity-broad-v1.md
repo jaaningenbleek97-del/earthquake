@@ -1,5 +1,11 @@
 # Worldwide GRACE challenge v1 — control results and forecast protocol under review
 
+**Later quality finding:** The native-field builder used by this experiment has an
+origin-aliasing defect (see `docs/gravity-shadow-audit-v1.md`). Keep the historical
+scores and receipts as executed, but do not treat the native-field detector scores
+as clean positive or negative evidence until replayed on a consistently referenced
+archive. The independent product timestamp audit does not depend on field values.
+
 ## Scope and state
 
 Authorized: positive controls, a broader mainshock trial, and matched forecast
