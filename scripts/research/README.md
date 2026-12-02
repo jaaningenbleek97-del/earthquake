@@ -5,6 +5,7 @@ Run everything with the checkout interpreter: `.venv/Scripts/python.exe`.
 ## Standing tools (permanent — reuse for future candidates)
 - `gravity_native_reference_replay.py` — rebuilds native GRACE fields with the fixed immutable reference and replays the historical detector comparison into a new tree. It does not rewrite the old scores or the December issue. See `docs/gravity-shadow-audit-v1.md`.
 - `gravity_shadow_audit.py` and `gravity_shadow_score.py` — outcome-blind replay of the frozen December issue and offline, maturity-gated catalog comparison; historical v1 results are not skill evidence. See `docs/gravity-shadow-audit-v1.md`.
+- `insar_spatial_c0.py` — deterministic peak-location probe on cached unwrapped interferograms. It does not score frame averages or train an image model. See `docs/insar-spatial-c0.md`.
 - `insar_gap_score.py` — matched retrospective comparison of original and gap-patched InSAR spatial aggregates against the frozen mainshock label tape and catalog baseline; see `docs/insar-gap-score.md`.
 - `gravity_shadow.py` — standalone monthly GRACE Follow-On research enrollment, using the frozen protocol and receipt-checked data. Never rerun an issued month; no live-card integration. See `docs/gravity-shadow-v1.md`.
 - `superdarn_archive_audit.py` — read-only FITACF ingestion and provenance audit; the final NZ-only run and separate cleanup receipts are described in `docs/superdarn-archive-audit.md`.
