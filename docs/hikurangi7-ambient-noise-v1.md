@@ -237,6 +237,17 @@ in principle have produced the same daily CCs. They were not used:
 This study therefore measured the archive directly, which is the distinction
 the Antigravity note demanded.
 
+**Reconciling the two "blocked" statements.** The Antigravity readback
+(`data/eval/research/hikurangi7_antigravity_readback/…reply.md`, line 206)
+records that both Carbon inventory verdicts hold, dv/v included. That is
+correct *for the local checkout* and is not contradicted here: the inventory
+measured 3.0–4.2 % station duty in `data/cache/dvv/`, and this gate did not use
+those files. What changes is the reason the channel is blocked. Locally it was
+"no continuous archive exists"; measured upstream it is "a continuous archive
+exists, is 2–3 days behind, and costs 33× the declared byte budget". Those are
+different blockers with different remedies, and only the second one is a
+statement about the public data.
+
 ---
 
 ## 7. Gate
