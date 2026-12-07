@@ -246,16 +246,21 @@ class LabHandler(SimpleHTTPRequestHandler):
             )
         if path == "/api/strategies":
             from eqpred.eval.strategy_cards import load_strategy_cards_latest, load_strategy_cards_score
-            from eqpred.eval.strategy_desk import STRATEGY_CATALOG
+            from eqpred.eval.strategy_desk import strategy_catalog
 
+            catalog = list(strategy_catalog())
             return self._json(
                 {
-                    "strategies": list(STRATEGY_CATALOG),
-                    "count": len(STRATEGY_CATALOG),
+                    "strategies": catalog,
+                    "count": len(catalog),
                     "latest_3d": load_strategy_cards_latest(3),
                     "scores": load_strategy_cards_score(),
                 }
             )
+        if path == "/api/ai-lab":
+            from eqpred.eval.ai_lab import ai_lab_report
+
+            return self._json(ai_lab_report())
         if path == "/api/strategy":
             from eqpred.eval.strategy_desk import score_strategy
 
@@ -333,6 +338,12 @@ class LabHandler(SimpleHTTPRequestHandler):
         if parsed.path == "/api/strategy-cards/issue":
             self._guarded(self._issue_strategy_cards_action)
             return
+        if parsed.path == "/api/ai-lab/evolve":
+            self._guarded(self._ai_lab_evolve_action)
+            return
+        if parsed.path == "/api/ai-lab/export-colab":
+            self._guarded(self._ai_lab_export_colab_action)
+            return
         trainer = _TRAINERS.get(parsed.path)
         if trainer is not None:
             self._guarded(self._run_trainer, trainer)
@@ -409,6 +420,43 @@ class LabHandler(SimpleHTTPRequestHandler):
         finally:
             _TRAINER_LOCK.release()
 
+    def _ai_lab_evolve_action(self) -> None:
+        from eqpred.eval.ai_lab import ai_lab_report, run_evolution_cycle
+        from eqpred.eval.strategy_cards import issue_strategy_cards, score_strategy_cards
+
+        body = self._read_json_body()
+        generations = max(1, min(8, int(body.get("generations", 3))))
+        population = max(8, min(64, int(body.get("population", 24))))
+        max_graduate = max(1, min(6, int(body.get("max_graduate", 3))))
+        surrogates = max(20, min(500, int(body.get("surrogates", 100))))
+        use_llm = bool(body.get("use_llm", True))
+        if not _TRAINER_LOCK.acquire(blocking=False):
+            raise _HttpStatusError(409, "Training, card issuance, or AI evolution already in progress.")
+        try:
+            cycle = run_evolution_cycle(
+                generations=generations,
+                population=population,
+                max_graduate=max_graduate,
+                n_surrogates=surrogates,
+                use_llm=use_llm,
+            )
+            issue_strategy_cards(horizon=3)
+            score_strategy_cards()
+            self._json({"cycle": cycle, "lab": ai_lab_report()})
+        finally:
+            _TRAINER_LOCK.release()
+
+    def _ai_lab_export_colab_action(self) -> None:
+        from eqpred.eval.ai_lab import ai_lab_report, export_colab_bundle
+
+        if not _TRAINER_LOCK.acquire(blocking=False):
+            raise _HttpStatusError(409, "Training or export already in progress.")
+        try:
+            export = export_colab_bundle()
+            self._json({"export": export, "lab": ai_lab_report()})
+        finally:
+            _TRAINER_LOCK.release()
+
     def _saved_strategy_action(self) -> None:
         from eqpred.eval.saved_strategies import drop_card, freeze_from_request, score_saved
 
@@ -456,8 +504,11 @@ class LabHandler(SimpleHTTPRequestHandler):
             self.send_header("Vary", "Accept-Encoding")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("Connection", "close")
         self.end_headers()
-        self.wfile.write(body)
+        for off in range(0, len(body), 65536):
+            self.wfile.write(body[off : off + 65536])
+            self.wfile.flush()
 
     def _error(self, status: int, message: str) -> None:
         self._json({"error": message}, status=status)

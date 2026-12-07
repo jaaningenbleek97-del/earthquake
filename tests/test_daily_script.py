@@ -26,7 +26,7 @@ elseif ($step -eq "watchdog" -and -not (Test-Path (Join-Path $PSScriptRoot "refr
 else { $global:LASTEXITCODE = 0 }
 if ($step -eq "ingest") { New-Item -ItemType File -Force (Join-Path $PSScriptRoot "refreshed") | Out-Null }
 ''', encoding="utf-8")
-    for script_name in ("daily_cards.ps1", "score_closed.ps1", "weekly_refresh.ps1"):
+    for script_name in ("daily_cards.ps1", "score_closed.ps1", "weekly_refresh.ps1", "strategy_cards_3d.ps1"):
         source = (Path(__file__).parents[1] / "scripts" / script_name).read_text(encoding="utf-8")
         source = source.replace('$eqpred = Join-Path $repo ".venv\\Scripts\\eqpred.exe"', '$eqpred = Join-Path $repo "fake.ps1"')
         (scripts / script_name).write_text(source, encoding="utf-8")
@@ -101,12 +101,30 @@ def test_daily_returns_success_only_after_issuing_and_scoring(daily_runner):
         "mainshock",
         "mainshock-v2",
         "predict",
-        "build-strategy-signals",
-        "issue-strategy-cards",
         "archive-forecasts",
         "score",
     ]
     assert proc.returncode == 0
+
+
+def test_strategy_cards_3d_refreshes_data_rebuilds_tape_issues_and_scores(daily_runner):
+    proc, calls = daily_runner(script_name="strategy_cards_3d.ps1", predict_exit=0)
+    assert calls == [
+        "ingest:daily",
+        "ingest:4",
+        "ingest:4",
+        "watchdog",
+        "features",
+        "tape",
+        "build-strategy-signals",
+        "issue-strategy-cards",
+        "score",
+    ]
+    assert proc.returncode == 0
+
+    proc_stale, stale_calls = daily_runner(script_name="strategy_cards_3d.ps1", refresh=False)
+    assert proc_stale.returncode == 2
+    assert stale_calls[-1] == "watchdog"
 
 
 def test_score_closed_refreshes_catalogs_and_scores(daily_runner):

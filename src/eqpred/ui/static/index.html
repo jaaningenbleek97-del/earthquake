@@ -633,16 +633,17 @@
         <div class="table-wrap"><table id="st-out"></table></div>
       </article>
       <article class="card" id="st-cards-section">
-        <h2>3-Day Strategy Cards (All 144)</h2>
-        <p class="hint" id="sc-note">Every core rule, idea-bench physics signal, standalone model/sensor, and recent research signal issuing a leak-free 3-day chance.</p>
+        <h2>3-Day Strategy Cards (All Strategies + AI Lab)</h2>
+        <p class="hint" id="sc-note">Every core rule, idea-bench physics signal, standalone model/sensor, recent research signal, and AI-evolved strategy issuing a leak-free 3-day chance.</p>
         <div class="filters">
           <label>Group
             <select id="sc-cat">
-              <option value="all" selected>All 144 strategies</option>
+              <option value="all" selected>All strategies</option>
               <option value="core">Core Desk Rules (69)</option>
               <option value="idea_bench">Idea-Bench Physics (33)</option>
-              <option value="feature_model">Standalone Models & Sensors (26)</option>
+              <option value="feature_model">Standalone Models &amp; Sensors (26)</option>
               <option value="recent_research">Recent Research Signals (16)</option>
+              <option value="ai_evolved">AI Self-Learning &amp; Evolved</option>
             </select>
           </label>
           <label>Place
@@ -660,6 +661,7 @@
               <option value="p">Highest chance</option>
               <option value="gain">2009+ rehearsal gain</option>
               <option value="live">Closed live gain</option>
+              <option value="evalue">Anytime E-value</option>
             </select>
           </label>
           <label>Search
@@ -668,6 +670,17 @@
           <button type="button" id="sc-issue" class="btn">Issue today’s 3-day cards</button>
         </div>
         <div class="table-wrap"><table id="sc-out"></table></div>
+      </article>
+      <article class="card" id="st-ai-lab">
+        <h2>AI Self-Learning Lab (Red Queen + Anytime E-Values)</h2>
+        <p class="hint">Continuously learns from closed live cards via anytime-valid Kelly E-values, causal Meta-Hedge weighting, Red Queen evolutionary AST discovery + Skeptic surrogate gating, and optional Google Colab Pro GPU packs (Seismic-PFN + Neural World GRU).</p>
+        <div class="controls">
+          <button type="button" id="ai-evolve-btn" class="btn">Run Evolution Cycle</button>
+          <button type="button" id="ai-colab-btn" class="btn ghost">Export Colab GPU Pack</button>
+        </div>
+        <p class="hint" id="ai-lab-note">Loading AI Self-Learning Lab state…</p>
+        <div class="table-wrap"><table id="ai-lab-registry"></table></div>
+        <div class="table-wrap"><table id="ai-lab-evalues"></table></div>
       </article>
       <article class="card">
         <h2>Each card on its own</h2>

@@ -17,3 +17,4 @@ dist/
 build/
 .firecrawl/
 .playwright-mcp/
+site/

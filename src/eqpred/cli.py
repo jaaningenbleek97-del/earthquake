@@ -285,6 +285,24 @@ def main(argv: list[str] | None = None) -> int:
     scards.add_argument("--only", default=None, help="comma-separated strategy IDs")
     scards.add_argument("--tape", default="strategy_tape_2008_v2")
     scards.add_argument("--issue-day", default=None)
+    scards.add_argument("--min-gap-days", type=int, default=0, help="Skip issuing if latest batch is within N days")
+
+    aiev = sub.add_parser(
+        "ai-evolve",
+        help="Run a weekly Red Queen self-learning AI evolution cycle over causal signals",
+    )
+    aiev.add_argument("--generations", type=int, default=3)
+    aiev.add_argument("--population", type=int, default=24)
+    aiev.add_argument("--max-graduate", type=int, default=3)
+    aiev.add_argument("--surrogates", type=int, default=100)
+    aiev.add_argument("--no-llm", action="store_true")
+    aiev.add_argument("--seed", type=int, default=None)
+
+    exp_c = sub.add_parser("export-colab-lab", help="Package Colab Pro GPU AI Lab bundle & notebook")
+    exp_c.add_argument("--out-dir", default=None)
+
+    imp_c = sub.add_parser("import-colab-lab", help="Import & validate Colab GPU AI Lab outputs")
+    imp_c.add_argument("--bundle", default=None)
 
     sub.add_parser(
         "separate-scores",
@@ -1226,20 +1244,48 @@ def main(argv: list[str] | None = None) -> int:
             strategies=only,
             tape_name=args.tape,
             issue_day=args.issue_day,
+            min_gap_days=args.min_gap_days,
         )
-        print(
-            json.dumps(
-                {
-                    "issue_day": payload["issue_day"],
-                    "horizon_days": payload["horizon_days"],
-                    "n_strategies": payload["n_strategies"],
-                    "n_cards": payload["n_cards"],
-                    "n_appended": payload["n_appended"],
-                    "tape": payload["tape"],
-                },
-                indent=2,
-            )
+        summary_out = {
+            "issue_day": payload["issue_day"],
+            "horizon_days": payload["horizon_days"],
+            "n_strategies": payload["n_strategies"],
+            "n_cards": payload["n_cards"],
+            "n_appended": payload["n_appended"],
+            "tape": payload["tape"],
+        }
+        if payload.get("skipped_gap"):
+            summary_out["skipped_gap"] = True
+            summary_out["last_issue_day"] = payload.get("last_issue_day")
+        print(json.dumps(summary_out, indent=2))
+        return 0
+
+    if args.cmd == "ai-evolve":
+        from eqpred.eval.ai_lab import run_evolution_cycle
+
+        res = run_evolution_cycle(
+            generations=args.generations,
+            population=args.population,
+            max_graduate=args.max_graduate,
+            n_surrogates=args.surrogates,
+            use_llm=not args.no_llm,
+            seed=args.seed,
         )
+        print(json.dumps(res, indent=2))
+        return 0
+
+    if args.cmd == "export-colab-lab":
+        from eqpred.eval.ai_lab import export_colab_bundle
+
+        res = export_colab_bundle(out_dir=args.out_dir)
+        print(json.dumps(res, indent=2))
+        return 0
+
+    if args.cmd == "import-colab-lab":
+        from eqpred.eval.ai_lab import import_colab_lab
+
+        res = import_colab_lab(bundle_dir=args.bundle)
+        print(json.dumps(res, indent=2))
         return 0
 
     if args.cmd == "serve":

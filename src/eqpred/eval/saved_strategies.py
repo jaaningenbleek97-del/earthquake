@@ -18,6 +18,7 @@ from eqpred.eval.strategy_desk import (
     STRATEGIES,
     _predict,
     _row,
+    all_strategies,
     load_tape,
     resolve_strategy,
 )
@@ -272,7 +273,7 @@ def _backfill_tape_fit(root: Path | None) -> None:
 def score_saved(root: Path | None = None) -> dict[str, Any]:
     _backfill_tape_fit(root)
     store = load_store(root)
-    names = dict(STRATEGIES)
+    names = dict(all_strategies(root))
     scored = []
     bundles: dict[tuple[str, int], tuple] = {}
     tapes: dict[str, dict[str, Any] | None] = {}

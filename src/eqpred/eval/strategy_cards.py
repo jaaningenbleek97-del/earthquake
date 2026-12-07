@@ -11,6 +11,7 @@ import numpy as np
 import pandas as pd
 
 from eqpred.eval.decluster import LABEL_V2, fresh_hits
+from eqpred.eval.evalues import e_process
 from eqpred.eval.honest import week_mask
 from eqpred.eval.skill import information_gain
 from eqpred.eval.strategy_desk import (
@@ -22,8 +23,10 @@ from eqpred.eval.strategy_desk import (
     _best_factor,
     _gain,
     _predict,
+    all_strategies,
     load_tape,
     resolve_strategy,
+    strategy_category,
 )
 from eqpred.eval.strategy_signals import build_strategy_signals, load_strategy_signals
 from eqpred.eval.vote_freeze import reporting_lag
@@ -89,6 +92,7 @@ def issue_strategy_cards(
     tape_name: str | None = None,
     issue_day: str | None = None,
     root: Path | None = None,
+    min_gap_days: int = 0,
 ) -> dict[str, Any]:
     """Generate today's cards across all registered Strategy Desk rules & signals, appending new rows to the ledger."""
     from eqpred.eval.saved_strategies import _cards as build_tape_cards
@@ -122,6 +126,35 @@ def issue_strategy_cards(
     valid_to = iso(actual_issue + pd.Timedelta(days=horizon))
     now_iso = iso(datetime.now(timezone.utc))
 
+    wanted_set = set(strategies) if strategies is not None else None
+    strategy_list = [(sid, lbl) for sid, lbl in all_strategies(root) if wanted_set is None or sid in wanted_set]
+
+    if int(min_gap_days) > 0:
+        existing_rows = _read_ledger(root)
+        prior_days = [
+            utc_ts(str(row["issue_day"])).normalize()
+            for row in existing_rows
+            if int(row.get("horizon_days") or 0) == horizon
+            and row.get("issue_day")
+            and (wanted_set is None or row.get("strategy") in wanted_set)
+        ]
+        if prior_days:
+            latest_existing = max(prior_days)
+            delta_days = int((actual_issue.normalize() - latest_existing) / pd.Timedelta(days=1))
+            if 0 <= delta_days < int(min_gap_days):
+                return {
+                    "issued_at": now_iso,
+                    "issue_day": actual_day_str,
+                    "horizon_days": horizon,
+                    "tape": tape["requested_name"],
+                    "n_strategies": len(strategy_list),
+                    "n_cards": 0,
+                    "n_appended": 0,
+                    "skipped_gap": True,
+                    "last_issue_day": latest_existing.date().isoformat(),
+                    "cards": [],
+                }
+
     # Prepare default optimal shrink/odds factors once from bundle.
     bundle = [{"model": c["model"], "c": c["c"], "y": c["y"], "val": c["val"]} for c in built]
     default_shrink = _best_factor("shrink", bundle)
@@ -134,15 +167,13 @@ def issue_strategy_cards(
         fallback=False,
     )
 
-    wanted_set = set(strategies) if strategies is not None else None
-    strategy_list = [(sid, lbl) for sid, lbl in STRATEGIES if wanted_set is None or sid in wanted_set]
     cards: list[dict[str, Any]] = []
 
     for sid, label in strategy_list:
         kind, share, n0, lag = resolve_strategy(sid, 0.2, 50.0, 0)
         sk = default_shrink if kind == "shrink" else 1.0
         od = default_odds if kind == "odds" else 1.0
-        category = STRATEGY_CATEGORIES.get(sid, "core")
+        category = strategy_category(sid, root)
         for card in built:
             card.pop("_mapping_mode", None)
             pred, _check = _predict(
@@ -268,7 +299,7 @@ def score_strategy_cards(root: Path | None = None) -> dict[str, Any]:
         for i, h in zip(idxs, hits, strict=True):
             parsed[i]["hit"] = bool(h)
 
-    def _agg(bucket: list[dict[str, Any]]) -> dict[str, Any]:
+    def _agg(bucket: list[dict[str, Any]], horizon_days: int) -> dict[str, Any]:
         closed_rows = [r for r in bucket if r["closed"] and r["hit"] is not None]
         n_closed = len(closed_rows)
         n_wait = len(bucket) - n_closed
@@ -286,6 +317,11 @@ def score_strategy_cards(root: Path | None = None) -> dict[str, Any]:
                 "usual_brier": None,
                 "information_gain": None,
                 "beats_usual": None,
+                "e_value": 1.0,
+                "log_e": 0.0,
+                "max_e": 1.0,
+                "n_non_overlap": 0,
+                "e_status": "neutral",
             }
         p = np.asarray([float(r["p"]) for r in closed_rows], dtype=float)
         c = np.asarray([float(r["climatology_p"]) for r in closed_rows], dtype=float)
@@ -294,6 +330,8 @@ def score_strategy_cards(root: Path | None = None) -> dict[str, Any]:
         u_brier = float(np.mean((c - y) ** 2))
         ig_raw = information_gain(p, y, c)
         ig = None if ig_raw is None else float(ig_raw)
+        issue_days = [str(r.get("issue_day") or str(r.get("issued_at") or "")[:10]) for r in closed_rows]
+        e_stats = e_process(p, y, c, horizon_days=horizon_days, issue_days=issue_days)
         return {
             "n_cards": len(bucket),
             "n_closed": n_closed,
@@ -306,6 +344,7 @@ def score_strategy_cards(root: Path | None = None) -> dict[str, Any]:
             "usual_brier": u_brier,
             "information_gain": ig,
             "beats_usual": None if ig is None else bool(brier < u_brier and ig > 0.0),
+            **e_stats,
         }
 
     by_strat_buckets: dict[tuple[str, int], list[dict[str, Any]]] = {}
@@ -323,7 +362,7 @@ def score_strategy_cards(root: Path | None = None) -> dict[str, Any]:
                 "label": sample.get("label"),
                 "category": sample.get("category"),
                 "horizon_days": h,
-                **_agg(bucket),
+                **_agg(bucket, h),
             }
         )
 
@@ -339,12 +378,13 @@ def score_strategy_cards(root: Path | None = None) -> dict[str, Any]:
                 "region": reg,
                 "place": sample.get("place"),
                 "magnitude_min": sample.get("magnitude_min"),
-                **_agg(bucket),
+                **_agg(bucket, h),
             }
         )
 
     n_closed_all = sum(1 for r in parsed if r["closed"])
     n_hits_all = sum(1 for r in parsed if r["closed"] and r["hit"])
+    top_e = sorted(by_strategy, key=lambda row: float(row.get("e_value") or 1.0), reverse=True)[:15]
     report = {
         "scored_at": now_iso,
         "label_version": LABEL_V2,
@@ -352,6 +392,7 @@ def score_strategy_cards(root: Path | None = None) -> dict[str, Any]:
         "n_closed": n_closed_all,
         "n_waiting": len(parsed) - n_closed_all,
         "n_hits": n_hits_all,
+        "top_e_values": top_e,
         "by_strategy": by_strategy,
         "by_region": by_region,
     }

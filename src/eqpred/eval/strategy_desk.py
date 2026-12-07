@@ -518,6 +518,85 @@ def _row(region: str, mag: float, pred: np.ndarray, hits: np.ndarray, climate: n
     }
 
 
+def all_strategies(root: Path | None = None) -> tuple[tuple[str, str], ...]:
+    """Static 144 desk strategies plus dynamic AI Meta-Hedge and active AI-evolved strategies."""
+    from eqpred.eval.ai_lab import load_evolved_strategies
+
+    dynamic = tuple((str(item["id"]), str(item["label"])) for item in load_evolved_strategies(root))
+    return STRATEGIES + dynamic
+
+
+def strategy_catalog(root: Path | None = None) -> tuple[dict[str, Any], ...]:
+    """Full catalog (static 144 + dynamic AI Lab strategies) with metadata for the UI & issuer."""
+    from eqpred.eval.ai_lab import load_evolved_strategies
+
+    return STRATEGY_CATALOG + load_evolved_strategies(root)
+
+
+def strategy_category(strategy: str, root: Path | None = None) -> str:
+    if strategy in STRATEGY_CATEGORIES:
+        return STRATEGY_CATEGORIES[strategy]
+    from eqpred.eval.ai_lab import META_HEDGE_ID
+
+    if strategy == META_HEDGE_ID or strategy.startswith("ai_"):
+        return "ai_evolved"
+    return "core"
+
+
+def _meta_hedge_predict(
+    card: dict[str, Any],
+    model: np.ndarray,
+    *,
+    alarm_share: float,
+    rarity_n0: float,
+    bins: int,
+    shrink: float,
+    odds: float,
+    lag_days: int,
+) -> np.ndarray:
+    """Strictly causal online Hedge ensemble over groups, base models, and AI/base signals."""
+    from eqpred.eval.ai_lab import load_ai_signals
+    from eqpred.eval.evalues import hedge_meta_series
+
+    y, c, fit, val = card["y"], card["c"], card["fit"], card["val"]
+    horizon = int(card.get("horizon") or 3)
+    cols: list[np.ndarray] = [clip(model), clip(card["base"])]
+    lc = _logit(c)
+    for g in (card.get("groups") or {}).values():
+        g_arr = np.asarray(g, dtype=float)
+        cols.append(np.where(np.isfinite(g_arr), clip(_expit(lc + g_arr)), np.nan))
+
+    root = card.get("root")
+    reg = card["region"]
+    base_sigs = load_strategy_signals(root) or {}
+    ai_sigs = load_ai_signals(root) or {}
+    seed_ids = [
+        "idea_tidal",
+        "idea_rtl_score",
+        "idea_amr_curvature",
+        "feat_earth_state",
+        "feat_eepas",
+        "res_southward_bz",
+        "res_world_surprise",
+    ]
+    for key in [k for k in sorted(ai_sigs) if k.endswith(f"__{reg}")][:8]:
+        sig = ai_sigs.get(key)
+        p_s, _ = apply_signal_strategy(
+            sig, y, c, fit, val, horizon=horizon, alarm_share=alarm_share, rarity_n0=rarity_n0, bins=bins, shrink=shrink, odds=odds, lag_days=lag_days
+        )
+        cols.append(p_s)
+    for sid in seed_ids:
+        sig = base_sigs.get(f"{sid}__{reg}")
+        if sig is not None:
+            p_s, _ = apply_signal_strategy(
+                sig, y, c, fit, val, horizon=horizon, alarm_share=alarm_share, rarity_n0=rarity_n0, bins=bins, shrink=shrink, odds=odds, lag_days=lag_days
+            )
+            cols.append(p_s)
+
+    pred_mat = np.column_stack(cols)
+    return hedge_meta_series(pred_mat, y, c, horizon=horizon, eta=0.25)
+
+
 def load_tape(root: Path | None = None, name: str = DEFAULT_TAPE) -> dict[str, Any] | None:
     """Load a tape into memory. A rebuilt tape is picked up on the next call.
 
@@ -594,8 +673,8 @@ def score_strategy(
     full_mask = _full_mask(meta, horizon)
     info = meta["horizons"][str(horizon)]
     places = list(info["regions"]) if region == "all" else [region]
-    names = [name for name, _label in STRATEGIES]
-    if strategy not in names:
+    strat_map = dict(all_strategies(root))
+    if strategy not in strat_map:
         return {"ready": False, "note": "Unknown strategy."}
     matrix = packed["matrix"]
     fit = packed[f"{horizon}_fit"]
@@ -727,7 +806,7 @@ def score_strategy(
         row["full_below"] = whole["below"]
         row["full_mornings"] = whole["mornings"]
         rows.append(row)
-    label = dict(STRATEGIES)[strategy]
+    label = strat_map[strategy]
     version = int(meta.get("label_version") or 1)
     if record:
         saved = _save_replay(
@@ -763,7 +842,7 @@ def score_strategy(
         "ready": True,
         "strategy": strategy,
         "label": label,
-        "category": STRATEGY_CATEGORIES.get(strategy, "core"),
+        "category": strategy_category(strategy, root),
         "mapping_mode": next((c.get("_mapping_mode") for c in cards if c.get("_mapping_mode")), None),
         "saved": saved,
         "horizon_days": horizon,
@@ -924,6 +1003,38 @@ def _predict(strategy, card, model, matrix, shrink, odds, alarm_share, rarity_n0
     elif strategy in SIGNAL_STRATEGY_IDS:
         signals = load_strategy_signals(card.get("root"))
         sig = None if not signals else signals.get(f"{strategy}__{card['region']}")
+        pred, mode = apply_signal_strategy(
+            sig,
+            y,
+            c,
+            fit,
+            val,
+            horizon=int(card.get("horizon") or 30),
+            alarm_share=alarm_share,
+            rarity_n0=rarity_n0,
+            bins=bins,
+            shrink=shrink,
+            odds=odds,
+            lag_days=lag_days,
+        )
+        card["_mapping_mode"] = mode
+    elif strategy == "ai_meta_hedge":
+        pred = _meta_hedge_predict(
+            card,
+            lagged,
+            alarm_share=alarm_share,
+            rarity_n0=rarity_n0,
+            bins=bins,
+            shrink=shrink,
+            odds=odds,
+            lag_days=lag_days,
+        )
+        card["_mapping_mode"] = "online_meta_hedge"
+    elif strategy.startswith("ai_"):
+        from eqpred.eval.ai_lab import load_ai_signals
+
+        ai_sigs = load_ai_signals(card.get("root"))
+        sig = None if not ai_sigs else ai_sigs.get(f"{strategy}__{card['region']}")
         pred, mode = apply_signal_strategy(
             sig,
             y,

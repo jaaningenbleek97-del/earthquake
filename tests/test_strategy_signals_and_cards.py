@@ -155,7 +155,23 @@ def test_issue_score_and_replay_all_strategy_categories(tmp_path):
     assert p1["n_appended"] == 16
     p1_again = issue_strategy_cards(horizon=3, strategies=["current", "idea_tidal", "feat_earth_state", "res_southward_bz"], issue_day=closed_day, root=tmp_path)
     assert p1_again["n_appended"] == 0
-    p2 = issue_strategy_cards(horizon=3, strategies=["current", "idea_tidal", "feat_earth_state", "res_southward_bz"], issue_day=open_day, root=tmp_path)
+    too_soon = (days[-14]).date().isoformat()
+    skipped = issue_strategy_cards(
+        horizon=3,
+        strategies=["current", "idea_tidal", "feat_earth_state", "res_southward_bz"],
+        issue_day=too_soon,
+        root=tmp_path,
+        min_gap_days=3,
+    )
+    assert skipped.get("skipped_gap") is True
+    assert skipped["n_appended"] == 0
+    p2 = issue_strategy_cards(
+        horizon=3,
+        strategies=["current", "idea_tidal", "feat_earth_state", "res_southward_bz"],
+        issue_day=open_day,
+        root=tmp_path,
+        min_gap_days=3,
+    )
     assert p2["n_appended"] == 16
 
     # Write synthetic usgs.comcat covering up to days[-2].
@@ -202,8 +218,10 @@ def test_api_strategies_endpoint_returns_144_strategies(monkeypatch):
         with urllib.request.urlopen(req, timeout=10) as resp:
             assert resp.status == 200
             payload = json.loads(resp.read().decode("utf-8"))
-        assert payload["count"] == 144
-        assert len(payload["strategies"]) == 144
+        assert payload["count"] == len(payload["strategies"])
+        base_strats = [s for s in payload["strategies"] if s.get("category") != "ai_evolved"]
+        assert len(base_strats) == 144
+        assert any(s.get("id") == "ai_meta_hedge" for s in payload["strategies"])
     finally:
         httpd.shutdown()
         httpd.server_close()

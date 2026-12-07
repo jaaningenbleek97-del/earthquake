@@ -372,6 +372,7 @@ function showTab(name, source) {
     loadAttempts();
     loadSeparate();
     loadIdeas();
+    loadAiLab();
   }
   if (name === "overview") {
     requestAnimationFrame(() => {
@@ -777,6 +778,7 @@ const CATEGORY_NAMES = {
   idea_bench: "Idea-Bench Physics",
   feature_model: "Standalone Models & Sensors",
   recent_research: "Recent Research Signals",
+  ai_evolved: "AI Self-Learning Lab (Evolved)",
 };
 
 async function loadStrategyCatalog() {
@@ -790,7 +792,7 @@ async function loadStrategyCatalog() {
         const cat = s.category || "core";
         (groups[cat] = groups[cat] || []).push(s);
       });
-      select.innerHTML = ["core", "idea_bench", "feature_model", "recent_research"]
+      select.innerHTML = ["core", "idea_bench", "feature_model", "recent_research", "ai_evolved"]
         .filter((cat) => groups[cat]?.length)
         .map((cat) => `<optgroup label="${esc(CATEGORY_NAMES[cat] || cat)} (${groups[cat].length})">${groups[cat].map((s) => `<option value="${esc(s.id)}">${esc(s.label)}</option>`).join("")}</optgroup>`)
         .join("");
@@ -809,7 +811,7 @@ function renderStrategyCards() {
   if (!table) return;
   const pack = strategyCatalogPack?.latest_3d;
   if (!pack || !(pack.cards || []).length) {
-    if (note) note.textContent = "No 3-day strategy cards issued yet. Click 'Issue today’s 3-day cards' to generate all 144 strategies.";
+    if (note) note.textContent = "No 3-day strategy cards issued yet. Click 'Issue today’s 3-day cards' to generate all strategies.";
     table.innerHTML = `<tbody><tr><td class="empty">No 3-day cards on disk yet.</td></tr></tbody>`;
     return;
   }
@@ -836,6 +838,11 @@ function renderStrategyCards() {
       const sb = scoresByKey.get(`${b.strategy}|3|${b.region}`)?.information_gain ?? -9;
       return sb - sa;
     }
+    if (sortBy === "evalue") {
+      const ea = scoresByKey.get(`${a.strategy}|3|${a.region}`)?.e_value ?? 1;
+      const eb = scoresByKey.get(`${b.strategy}|3|${b.region}`)?.e_value ?? 1;
+      return eb - ea;
+    }
     return Math.abs(b.delta_p ?? 0) - Math.abs(a.delta_p ?? 0);
   });
   if (note) {
@@ -843,7 +850,8 @@ function renderStrategyCards() {
   }
   const body = rows.map((c) => {
     const live = scoresByKey.get(`${c.strategy}|3|${c.region}`);
-    const liveTxt = live && live.n_closed > 0 ? `${live.n_hits}/${live.n_closed} (${signedGain(live.information_gain)})` : `waiting · ${live?.n_waiting ?? 1}`;
+    const ev = live?.e_value != null ? ` · E=${Number(live.e_value).toFixed(2)}` : "";
+    const liveTxt = live && live.n_closed > 0 ? `${live.n_hits}/${live.n_closed} (${signedGain(live.information_gain)}${ev})` : `waiting · ${live?.n_waiting ?? 1}`;
     const dp = c.delta_p == null ? "—" : `${c.delta_p >= 0 ? "+" : ""}${(c.delta_p * 100).toFixed(1)} pt`;
     return `<tr>
       <td><strong>${esc(c.label)}</strong><div class="hint">${esc(c.strategy)} · ${esc(CATEGORY_NAMES[c.category] || c.category)}</div></td>
@@ -855,7 +863,7 @@ function renderStrategyCards() {
       <td><button type="button" class="btn ghost sc-pin" data-strategy="${esc(c.strategy)}" data-region="${esc(c.region)}">Save</button></td>
     </tr>`;
   }).join("");
-  table.innerHTML = `<thead><tr><th>Strategy</th><th>3-day box</th><th>Chance vs usual</th><th>Mode</th><th>2009+ gain</th><th>Live closed</th><th></th></tr></thead><tbody>${body || `<tr><td colspan="7" class="empty">No matching 3-day cards.</td></tr>`}</tbody>`;
+  table.innerHTML = `<thead><tr><th>Strategy</th><th>3-day box</th><th>Chance vs usual</th><th>Mode</th><th>2009+ gain</th><th>Live closed / E</th><th></th></tr></thead><tbody>${body || `<tr><td colspan="7" class="empty">No matching 3-day cards.</td></tr>`}</tbody>`;
   table.querySelectorAll(".sc-pin").forEach((btn) => {
     btn.addEventListener("click", async () => {
       try {
@@ -869,12 +877,83 @@ function renderStrategyCards() {
 
 async function issueAll3dCards() {
   const note = $("sc-note");
-  if (note) note.textContent = "Issuing 3-day cards for all 144 strategies…";
+  if (note) note.textContent = "Issuing 3-day cards for all strategies…";
   try {
     await post("/api/strategy-cards/issue", { horizon: 3 });
     await loadStrategyCatalog();
   } catch (err) {
     if (note) note.textContent = `Issue failed: ${err.message}`;
+  }
+}
+
+async function loadAiLab() {
+  const note = $("ai-lab-note");
+  if (!note) return;
+  try {
+    renderAiLab(await get("/api/ai-lab"));
+  } catch (err) {
+    note.textContent = `Could not load AI Self-Learning Lab: ${err.message}`;
+  }
+}
+
+function renderAiLab(pack) {
+  const note = $("ai-lab-note");
+  const regTable = $("ai-lab-registry");
+  const evTable = $("ai-lab-evalues");
+  if (!pack) return;
+  const reg = pack.registry?.strategies || [];
+  const active = reg.filter((s) => (s.status || "active") === "active");
+  const retired = reg.filter((s) => s.status === "retired");
+  const cyc = pack.latest_cycle;
+  const cycTxt = cyc
+    ? `Last cycle ${String(cyc.run_at || "").slice(0, 19).replace("T", " ")} UTC: evaluated ${cyc.n_evaluated ?? 0}, passed Skeptic ${cyc.n_passed_skeptic ?? 0}, graduated ${cyc.n_graduated ?? 0}, retired ${(cyc.retired || []).length}.`
+    : "No evolution cycle run yet — click 'Run Evolution Cycle' to evolve causal strategies now.";
+  const colabTxt = pack.colab_bundle?.notebook_ready ? `Colab GPU pack ready (${pack.colab_bundle.dir}).` : "Colab GPU pack not exported yet.";
+  if (note) {
+    note.textContent = `Active AI strategies: ${active.length} (+ Causal Meta-Hedge), Retired: ${retired.length}. ${cycTxt} ${colabTxt}`;
+  }
+  if (regTable) {
+    const body = reg.map((s) => `<tr>
+      <td><strong>${esc(s.label || s.id)}</strong><div class="hint">${esc(s.id)} · ${esc(s.source || "ai_lab")} · ${esc(s.status || "active")}</div></td>
+      <td><code>${esc(s.formula || "—")}</code></td>
+      <td>${s.mean_val_gain != null ? signedGain(s.mean_val_gain) : "—"}</td>
+      <td>${s.best_surrogate_p != null ? `p=${Number(s.best_surrogate_p).toFixed(3)}` : "—"}</td>
+      <td>${s.max_corr != null ? Number(s.max_corr).toFixed(2) : "—"}</td>
+    </tr>`).join("");
+    regTable.innerHTML = `<thead><tr><th>AI Strategy</th><th>Causal Formula / Source</th><th>Val Gain</th><th>Surrogate</th><th>Max Corr</th></tr></thead><tbody>${body || `<tr><td colspan="5" class="empty">No evolved AI strategies graduated yet (Meta-Hedge is always live).</td></tr>`}</tbody>`;
+  }
+  if (evTable) {
+    const evRows = (pack.top_e_values || []).map((e) => `<tr>
+      <td><strong>${esc(e.label || e.strategy)}</strong><div class="hint">${esc(e.strategy)} · ${esc(e.region)} (${e.horizon_days}d)</div></td>
+      <td><strong>${Number(e.e_value ?? 1).toFixed(2)}</strong> (max ${Number(e.max_e ?? 1).toFixed(2)})</td>
+      <td>${esc(e.e_status || "neutral")}</td>
+      <td>${e.n_non_overlap ?? 0} non-overlap (${e.n_closed ?? 0} closed)</td>
+      <td>${e.information_gain != null ? signedGain(e.information_gain) : "—"}</td>
+    </tr>`).join("");
+    evTable.innerHTML = `<thead><tr><th>Top Live E-Values</th><th>E-Value</th><th>Status</th><th>Windows</th><th>Live Gain</th></tr></thead><tbody>${evRows || `<tr><td colspan="5" class="empty">No closed live windows scored for E-values yet.</td></tr>`}</tbody>`;
+  }
+}
+
+async function runAiEvolution() {
+  const note = $("ai-lab-note");
+  if (note) note.textContent = "Running Red Queen AI Evolution + Skeptic gating + 3-day card issuance…";
+  try {
+    const res = await post("/api/ai-lab/evolve", { generations: 3, population: 24, max_graduate: 3, surrogates: 100 });
+    renderAiLab(res.lab);
+    await loadStrategyCatalog();
+  } catch (err) {
+    if (note) note.textContent = `Evolution failed: ${err.message}`;
+  }
+}
+
+async function exportAiColab() {
+  const note = $("ai-lab-note");
+  if (note) note.textContent = "Exporting Google Colab Pro GPU pack…";
+  try {
+    const res = await post("/api/ai-lab/export-colab", {});
+    renderAiLab(res.lab);
+  } catch (err) {
+    if (note) note.textContent = `Colab export failed: ${err.message}`;
   }
 }
 
@@ -3010,6 +3089,8 @@ function wireUi() {
   ["sc-cat", "sc-region", "sc-sort"].forEach((id) => $(id)?.addEventListener("change", renderStrategyCards));
   $("sc-search")?.addEventListener("input", renderStrategyCards);
   $("sc-issue")?.addEventListener("click", issueAll3dCards);
+  $("ai-evolve-btn")?.addEventListener("click", runAiEvolution);
+  $("ai-colab-btn")?.addEventListener("click", exportAiColab);
   ["sep-key", "sep-horizon", "sep-place", "sep-ties"].forEach((id) => {
     $(id)?.addEventListener("change", renderSeparate);
   });

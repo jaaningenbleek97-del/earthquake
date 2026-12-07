@@ -62,14 +62,6 @@ if ((Invoke-Step "features" @("features", "--through", $issueDay)) -ne 0) { exit
 if ((Invoke-Step "mainshock" @("mainshock", "--reuse-sidecars")) -ne 0) { exit 1 }
 if ((Invoke-Step "mainshock v2" @("mainshock-v2")) -ne 0) { exit 1 }
 if ((Invoke-Step "predict today" @("predict", "--start", $today, "--end", $end, "--skip-existing")) -ne 0) { exit 1 }
-$sigRc = Invoke-Step "build strategy signals" @("build-strategy-signals")
-if ($sigRc -ne 0) {
-    "warning: build-strategy-signals exited with code $sigRc" | Out-File -FilePath $log -Append -Encoding utf8
-}
-$scardRc = Invoke-Step "issue 3d strategy cards" @("issue-strategy-cards", "--horizon", "3", "--issue-day", $today)
-if ($scardRc -ne 0) {
-    "warning: issue-strategy-cards exited with code $scardRc" | Out-File -FilePath $log -Append -Encoding utf8
-}
 $archiveRc = Invoke-Step "archive strategy forecasts" @("archive-forecasts")
 if ($archiveRc -ne 0) {
     "warning: archive strategy forecasts exited with code $archiveRc" | Out-File -FilePath $log -Append -Encoding utf8
