@@ -1,0 +1,883 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>This week’s forecast — Earthquake prediction lab</title>
+  <link rel="stylesheet" href="style.css?v=earth-v12" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='3' fill='%2307090d'/%3E%3Ccircle cx='8' cy='8' r='5' fill='%23e8a04a'/%3E%3C/svg%3E" />
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+  <div class="chrome">
+    <header class="top">
+      <div class="brand">
+        <p class="eyebrow">Earthquake prediction lab</p>
+        <h1>This week’s forecast</h1>
+        <p class="lede" id="lede">Loading this week’s call…</p>
+      </div>
+      <div class="status-bar" id="status-bar" aria-live="polite"></div>
+    </header>
+    <nav class="tabs" role="tablist" aria-label="Lab sections">
+      <button type="button" class="tab is-on" role="tab" aria-selected="true" data-tab="overview">This week</button>
+      <button type="button" class="tab" role="tab" aria-selected="false" data-tab="saved">Saved calls</button>
+      <button type="button" class="tab" role="tab" aria-selected="false" data-tab="how">How it works</button>
+      <button type="button" class="tab" role="tab" aria-selected="false" data-tab="scoreboard">Results</button>
+      <button type="button" class="tab" role="tab" aria-selected="false" data-tab="ledger">All calls</button>
+      <button type="button" class="tab" role="tab" aria-selected="false" data-tab="drivers">Signals</button>
+      <button type="button" class="tab" role="tab" aria-selected="false" data-tab="earth">Earth state</button>
+      <button type="button" class="tab" role="tab" aria-selected="false" data-tab="aftershock">Aftershocks</button>
+    </nav>
+  </div>
+
+  <main id="main">
+    <section id="overview" class="panel is-on" role="tabpanel">
+      <p class="banner" id="promote-banner"></p>
+      <div class="week-layout">
+        <div class="globe-panel">
+          <div class="globe-stage" id="globe-stage">
+            <div id="globe-el" role="img" aria-label="Globe showing this week’s earthquake chances"></div>
+            <div class="globe-hud" id="globe-hud"></div>
+          </div>
+          <div class="globe-toolbar">
+            <button type="button" class="btn ghost" id="globe-nz">New Zealand</button>
+            <button type="button" class="btn ghost" id="globe-earth">Whole Earth</button>
+            <button type="button" class="btn ghost" id="globe-zoom-in" aria-label="Zoom globe in">Zoom in</button>
+            <button type="button" class="btn ghost" id="globe-zoom-out" aria-label="Zoom globe out">Zoom out</button>
+            <button type="button" class="btn ghost" id="globe-spin">Spin the Earth</button>
+          </div>
+          <p class="hint" id="globe-meta">Orange boxes are Hikurangi, the Alpine Fault, and Kermadec. Dots are recent large quakes. Japan and Chile are practice only, so they are not shown.</p>
+        </div>
+        <aside class="week-rail">
+          <div class="mode-switch" role="group" aria-label="How far back sensors look">
+            <button type="button" class="btn ghost is-on" data-fresh-mode="all" aria-pressed="true">Full history</button>
+            <button type="button" class="btn ghost" data-fresh-mode="lastweek" aria-pressed="false">Last 7 days of sensors</button>
+          </div>
+          <div class="active-cards">
+            <div id="week-global"></div>
+            <div id="week-boxes"></div>
+          </div>
+          <p class="legend-line">These are the latest working cards. The big number is the model’s estimate of a chance, not a proven frequency. 20 in 100 is an estimate — the Results tab checks how well these numbers have tracked reality so far. The line under a short card, such as 2×, says how that compares with the usual rate. Older calls stay on <a href="#saved">Saved calls</a> and get a result when their window closes. <a href="#how">How it works</a> explains the whole lab.</p>
+          <div id="watch-strip" class="watch-strip"></div>
+          <div id="week-sidecars"></div>
+          <p class="hint" id="week-empty" hidden>No this-week number yet.</p>
+        </aside>
+      </div>
+
+      <details class="fold">
+        <summary>What these numbers mean</summary>
+        <p>A card is a chance that a <strong>first large earthquake</strong> happens in that place, in that window. First means we do not count aftershocks of a quake that already counted.</p>
+        <p><strong>26 in 100</strong> is the model’s estimate, not a measured or proven frequency. The Results tab shows how often numbers like this have actually been followed by the quake. <strong>2.5× the usual rate</strong> means this morning sits two and a half times the ordinary chance for that place. Half means the card has been pulled down as far as it is allowed to go.</p>
+        <p>The usual rate is the rate from the last five years, counting only windows that have already finished. Today’s quake cannot change today’s card. This page shows the latest working cards. Every call that has already been written stays on <a href="#saved">Saved calls</a>. We do not change a saved call after we see what happened. This is research, not a public warning. The full picture is on <a href="#how">How it works</a>.</p>
+      </details>
+
+      <article class="card" id="day-card">
+        <h2>Look at one morning</h2>
+        <p class="hint">Pick a date. You will see the calls we published that morning, and the large quakes that followed.</p>
+        <div class="row">
+          <label>Morning <input type="date" id="day-input" /></label>
+          <button type="button" id="day-go" class="btn">Show that morning</button>
+        </div>
+        <div id="day-out"></div>
+      </article>
+
+      <details class="fold">
+        <summary>Quiet-week alerts</summary>
+        <p class="hint">When the aftershock model is unusually quiet, we sometimes publish a separate alert. Overlapping alerts count as one episode. <em>Fresh</em> means the large quake was not just an aftershock of a recent one.</p>
+        <div id="episode-out"></div>
+      </details>
+    </section>
+
+    <section id="saved" class="panel" role="tabpanel">
+      <header class="page-head">
+        <h2>Saved calls</h2>
+        <p>Every card we have already written. A later fit does not change these numbers. When a window closes, the row says whether a first large quake happened. A card written after its window opened is kept, but marked as not a forecast.</p>
+      </header>
+      <p class="hint" id="saved-meta">Loading saved calls…</p>
+      <div id="saved-out"></div>
+    </section>
+
+    <section id="how" class="panel" role="tabpanel">
+      <header class="page-head">
+        <h2>How it works</h2>
+        <p>Each morning the lab writes a chance that a first large earthquake will happen. This week shows the latest working cards. Saved calls keeps every card already written and scores it when the window closes. This is research, not a warning.</p>
+      </header>
+
+      <h3 class="how-label">From a measurement to a score</h3>
+      <ol class="flow">
+        <li>
+          <span class="flow-num">1</span>
+          <div>
+            <h3>Readings arrive with a time</h3>
+            <p>Solar wind, GPS, tides, the earthquake catalog, and the other feeds each carry the time we could have known them. A morning is only allowed to use what was already in hand.</p>
+          </div>
+        </li>
+        <li>
+          <span class="flow-num">2</span>
+          <div>
+            <h3>Start from the usual rate</h3>
+            <p>Before any signal, the starting point is how often that quake followed a morning in the last five years — the “usual rate”. Only windows that have already finished can move that rate, so a quake today cannot raise today’s card.</p>
+          </div>
+        </li>
+        <li>
+          <span class="flow-num">3</span>
+          <div>
+            <h3>Signals nudge the 3-day card</h3>
+            <p>The 3-day card starts from the same kind of model as the 7-day and 30-day cards. Readings then add on top. Copies of one measurement share one ceiling, and those extra points stay between half and 2.5× the usual rate.</p>
+          </div>
+        </li>
+        <li>
+          <span class="flow-num">4</span>
+          <div>
+            <h3>The 30-day card stays locked</h3>
+            <p>The main screen shows the latest working cards. Every call already written stays on Saved calls, including the locked 30-day exam cards written each morning. A later fit writes a new call for a new morning. It does not rewrite a call that is already on file. Only cards written on time, from the start of the prospective run, count as genuine forecasts. Years from 2019 on have been explored repeatedly while building the model, so they are later-year checks — not an untouched exam.</p>
+          </div>
+        </li>
+        <li>
+          <span class="flow-num">5</span>
+          <div>
+            <h3>We score only after the window closes</h3>
+            <p>A hit is a first large quake in that place, inside the window, at or above that card’s magnitude. We compare the card with the usual rate. A card that sits high every day is not a success just because a quake eventually happens.</p>
+          </div>
+        </li>
+      </ol>
+
+      <h3 class="how-label">The question</h3>
+      <article class="card how-block">
+        <p>Will a first large earthquake happen in this place, in this window?</p>
+        <p>First means the quake is large enough, and it is not an aftershock of one we already counted. A later shock in the same box, no larger and within about 200 km and 10 days of that quake, does not count again.</p>
+      </article>
+
+      <h3 class="how-label">The four places</h3>
+      <div class="how-grid">
+        <article class="card">
+          <h3>Earth-wide</h3>
+          <p>Magnitude 7 or larger, anywhere on Earth. The 3-day card uses the same cutoff.</p>
+        </article>
+        <article class="card">
+          <h3>Hikurangi</h3>
+          <p>Magnitude 5 or larger on the locked 30-day card. The 3-day card counts from magnitude 4.5, which is as low as this catalog goes.</p>
+        </article>
+        <article class="card">
+          <h3>Alpine Fault</h3>
+          <p>Magnitude 5 or larger on the locked card. The 3-day card counts from magnitude 4.5.</p>
+        </article>
+        <article class="card">
+          <h3>Kermadec</h3>
+          <p>Magnitude 6 or larger on the locked card. The 3-day card counts from magnitude 5.</p>
+        </article>
+      </div>
+      <p class="hint">Japan and Chile are practice boxes. They test the method. They do not get a live card, and they are not drawn on the globe.</p>
+
+      <h3 class="how-label">How to read a number</h3>
+      <div class="how-grid">
+        <article class="card">
+          <h3>26 in 100</h3>
+          <p>The model’s estimate of the chance. It is not a measured or proven frequency. The Results tab checks how often numbers like this have actually been followed by the quake.</p>
+        </article>
+        <article class="card">
+          <h3>2.5× the usual rate</h3>
+          <p>The ceiling on the 3-day card. Its extra readings can add up to one and a half times the usual rate on top of the shared model, so the total tops out at about two and a half times.</p>
+        </article>
+        <article class="card">
+          <h3>0.5× the usual rate</h3>
+          <p>The floor on the 3-day card. Its extra readings can take away at most half the usual rate, so the total floors at about half. The shared model underneath can still sit lower or higher than that.</p>
+        </article>
+      </div>
+
+      <h3 class="how-label">Which card is which</h3>
+      <div class="how-grid">
+        <article class="card">
+          <h3>Locked 30-day card</h3>
+          <p>The official call. We score this one. We do not change it after we see whether the quake happened.</p>
+        </article>
+        <article class="card">
+          <h3>Working 30-day model</h3>
+          <p>The same question, still allowed to change. It sits beside the locked card and does not replace it.</p>
+        </article>
+        <article class="card">
+          <h3>3-day card</h3>
+          <p>The same kind of model as the longer cards, for the next 3 days, plus the reading votes on top. It does not replace the locked card.</p>
+        </article>
+        <article class="card">
+          <h3>7-day card</h3>
+          <p>The locked recipe, asking about the next 7 days. It does not replace the 30-day card.</p>
+        </article>
+        <article class="card">
+          <h3>Research cards</h3>
+          <p>Extra questions, such as which part of a fault, or whether slow slip is on. They do not replace the locked card.</p>
+        </article>
+        <article class="card">
+          <h3>Aftershocks</h3>
+          <p>A different question: any qualifying quake in the next 30 days, including aftershocks, from the catalog alone.</p>
+        </article>
+      </div>
+
+      <h3 class="how-label">Where to look</h3>
+      <ul class="how-links">
+        <li><a href="#overview">This week</a> shows the latest working cards on a globe.</li>
+        <li><a href="#saved">Saved calls</a> is every card already written, scored when its window closes.</li>
+        <li><a href="#scoreboard">Results</a> asks whether finished windows beat the usual rate.</li>
+        <li><a href="#ledger">All calls</a> is every dated card, and whether the quake happened.</li>
+        <li><a href="#drivers">Signals</a> is the measurements, day by day.</li>
+        <li><a href="#earth">Earth state</a> describes a morning. Those tools are not allowed to change the chance.</li>
+        <li><a href="#aftershock">Aftershocks</a> is the other question.</li>
+        <li><a href="#lab">Workshop</a> holds the scans and health checks. Nothing there replaces the locked card unless Results already showed it beat the usual rate.</li>
+      </ul>
+
+      <h3 class="how-label">How the numbers are scored</h3>
+      <div id="how-scoring" class="how-inventory" aria-live="polite">
+        <p class="hint">Loading the scoring summary…</p>
+      </div>
+
+      <h3 class="how-label">How the signals are grouped</h3>
+      <p class="hint">The lab turns feeds into thousands of columns (lags, differences, rolling summaries, model outputs). The scan groups those columns into a small set of families. A family is a set of columns, not a single sensor, and several are calculated rather than measured.</p>
+      <div id="how-groups" class="how-inventory" aria-live="polite">
+        <p class="hint">Loading the signal groups…</p>
+      </div>
+
+      <h3 class="how-label">Every data source</h3>
+      <p class="hint">Each feed the lab can pull, in plain English, with whether it is currently fresh, stale, ended, or not yet available. A source is not the same as a signal: one feed can become many columns, and a column may be a calculation rather than a sensor reading.</p>
+      <div class="how-search">
+        <label for="how-source-filter">Filter sources</label>
+        <input id="how-source-filter" type="search" placeholder="e.g. solar, GNSS, GeoNet, radon" autocomplete="off" />
+        <span class="how-legend" id="how-source-count"></span>
+      </div>
+      <div id="how-sources" class="how-inventory" aria-live="polite">
+        <p class="hint">Loading the source list…</p>
+      </div>
+    </section>
+
+    <section id="scoreboard" class="panel" role="tabpanel">
+      <header class="page-head">
+        <h2>Did we get it right?</h2>
+        <p class="hint">These scores use 30-day windows that have already finished. A high hit rate is not skill if we were “on alert” almost every day. Use <em>Last 7 days of sensors</em> to score the same model from only the past week of measurements.</p>
+      </header>
+      <article class="card" id="mainshock-card">
+        <h2>Did we catch the first large quake?</h2>
+        <div class="mode-switch" role="group" aria-label="How far back sensors look">
+          <button type="button" class="btn ghost is-on" data-fresh-mode="all" aria-pressed="true">Full history</button>
+          <button type="button" class="btn ghost" data-fresh-mode="lastweek" aria-pressed="false">Last 7 days of sensors</button>
+        </div>
+        <p class="hint" id="mainshock-note">The model trains on old years and is replayed on later closed weeks. Aftershocks do not count as a hit.</p>
+        <div id="mainshock-heads" class="grid heads"></div>
+      </article>
+      <article class="card" id="foreshock-card">
+        <h2>Foreshock check — catalog only</h2>
+        <p class="hint" id="foreshock-note">This track looks at small and moderate quakes known that morning, and the shape of any active sequence. It is a catalog check, not the published forecast.</p>
+        <div id="foreshock-heads" class="grid heads"></div>
+      </article>
+      <div id="head-cards" class="grid heads"></div>
+      <article class="card">
+        <h2>Standard forecast tests</h2>
+        <p class="hint" id="csep-note">Number, likelihood, timing, space, and ranking tests on non-overlapping 30-day windows.</p>
+        <div class="table-wrap"><table id="csep-table"></table></div>
+      </article>
+      <article class="card">
+        <h2>Fairness tests</h2>
+        <p class="hint">We try to fool ourselves on purpose. If a shifted or fake catalog still “wins,” the edge is not real.</p>
+        <div class="table-wrap"><table id="battery-table"></table></div>
+      </article>
+      <article class="card">
+        <h2>Simple rules</h2>
+        <p class="hint">If this, then watch that box. Locked rows are product heads. Quiet-start rows are scored on first large quakes, not aftershocks.</p>
+        <div class="table-wrap"><table id="strategy-table"></table></div>
+      </article>
+      <article class="card">
+        <h2>When we said X, how often did it happen?</h2>
+        <p class="hint">Each row is a bucket of published chances. If every bucket hits at the same rate, the number is not ranking weeks.</p>
+        <div class="table-wrap"><table id="reliability-table"></table></div>
+      </article>
+    </section>
+
+    <section id="ledger" class="panel" role="tabpanel">
+      <header class="page-head">
+        <h2>Every call</h2>
+        <p class="hint">The full list. Click a row to open that morning. Filters stay on this page.</p>
+      </header>
+      <div class="filters">
+        <label>Kind of call
+          <select id="f-model"><option value="">All</option></select>
+        </label>
+        <label>Place
+          <select id="f-region">
+            <option value="">All</option>
+            <option value="global">Earth-wide</option>
+          </select>
+        </label>
+        <label>Type
+          <select id="f-kind">
+            <option value="">All</option>
+            <option value="probability">chance</option>
+            <option value="alarm">alert</option>
+          </select>
+        </label>
+        <label>What happened
+          <select id="f-hit">
+            <option value="">All</option>
+            <option value="1">it happened</option>
+            <option value="0">it did not</option>
+            <option value="near">close miss</option>
+            <option value="open">still waiting</option>
+          </select>
+        </label>
+        <button type="button" id="ledger-go" class="btn">Apply</button>
+      </div>
+      <p class="hint" id="ledger-meta" aria-live="polite"></p>
+      <div class="table-wrap"><table id="ledger-table"></table></div>
+      <div class="row">
+        <button type="button" id="prev" class="btn ghost">Newer</button>
+        <button type="button" id="next" class="btn ghost">Older</button>
+      </div>
+    </section>
+
+    <section id="drivers" class="panel" role="tabpanel">
+      <header class="page-head">
+        <h2>Signals we watch</h2>
+        <p class="hint">Daily measurements known that morning. The strip on This week is the short watch list. Shaded bands are solar polar-field window days.</p>
+      </header>
+      <div class="row">
+        <label>From <input type="date" id="ser-start" /></label>
+        <label>To <input type="date" id="ser-end" /></label>
+        <button type="button" id="ser-go" class="btn">Draw</button>
+      </div>
+      <div class="charts">
+        <article class="card"><h3>Solar proton window</h3><canvas id="c-spf"></canvas></article>
+        <article class="card"><h3>Proton density</h3><canvas id="c-proton"></canvas></article>
+        <article class="card"><h3>Magnetic storm (Kp and Dst)</h3><canvas id="c-storm"></canvas></article>
+        <article class="card"><h3>Large quakes in the last 7 days</h3><canvas id="c-cat"></canvas></article>
+        <article class="card"><h3>Upper-atmosphere electrons (TEC)</h3><canvas id="c-tec"></canvas></article>
+        <article class="card"><h3>TEC by place</h3><canvas id="c-tec-boxes"></canvas></article>
+        <article class="card"><h3>Tidal stress on New Zealand faults</h3><canvas id="c-coulomb"></canvas></article>
+        <article class="card"><h3>Storm-cusp alignment</h3><canvas id="c-cusp"></canvas></article>
+        <article class="card"><h3>Quake migration along the fault</h3><canvas id="c-mig-along"></canvas></article>
+        <article class="card"><h3>Quake migration up toward the surface</h3><canvas id="c-mig-updip"></canvas></article>
+      </div>
+    </section>
+
+    <section id="earth" class="panel" role="tabpanel">
+      <header class="page-head">
+        <h2>Earth state</h2>
+        <p class="hint">Three tools that never see earthquake labels. They describe a morning; they do not rewrite the published chance.</p>
+      </header>
+      <div id="earth-out"></div>
+    </section>
+
+    <section id="aftershock" class="panel" role="tabpanel">
+      <header class="page-head">
+        <h2>Aftershocks — a different question</h2>
+        <p class="hint">This page asks whether <em>any</em> qualifying quake happens in the next 30 days, including aftershocks, using only the catalogue. The published call on This week is the first-large-quake model and does not come from here.</p>
+      </header>
+      <article class="card">
+        <h2>What the aftershock model says this week</h2>
+        <p class="hint" id="aftershock-note">Not run yet.</p>
+        <div id="aftershock-heads" class="grid heads"></div>
+      </article>
+      <article class="card">
+        <h2>Is it any good at its own question?</h2>
+        <p class="hint">Scored on weeks that have already closed, against every qualifying quake — not against first shocks only. A lower error than the constant guess is the bar.</p>
+        <div class="table-wrap"><table id="aftershock-table"></table></div>
+      </article>
+      <article class="card">
+        <h2>What the model believes</h2>
+        <p class="hint">How often quakes start on their own, how strongly one quake triggers the next, and how fast that fades.</p>
+        <div class="table-wrap"><table id="aftershock-params"></table></div>
+      </article>
+    </section>
+
+    <section id="strategies" class="panel" role="tabpanel">
+      <header class="page-head">
+        <h2>Strategy desk</h2>
+        <p>Every rule already scored is on the list below, best first. A new rule should use a new name. Every replay, backtest, and new model run now keeps its dated chances, so a later check can score that attempt. Those rows are rehearsal data. They do not change the live exam. 1990–2008 is where a rule is chosen. 2009 onward is the rehearsal, with the chance and the hit rate on that same stretch. The interval is a paired test of that gain. Saving a card freezes it. Only windows that close after the save count as new evidence.</p>
+      </header>
+
+      <article class="card">
+        <h2>Already tried, best first</h2>
+        <p class="hint">Mean gain from 2009 onward, across Earth-wide, Hikurangi, the Alpine Fault, and Kermadec, and across 1, 3, 7, and 30 days. Zero ties the usual rate. A new rule should not repeat a name on this list.</p>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Rank</th><th>Rule</th><th>Later years</th></tr></thead>
+          <tbody>
+            <tr><td>1</td><td>Pair that held from 1990 to 2008</td><td>+0.0020</td></tr>
+            <tr><td>2</td><td>Region-Time-Length quiescence and activation · new idea</td><td>+0.0016</td></tr>
+            <tr><td>3</td><td>Natural time near the critical 0.070 · new idea</td><td>+0.0008</td></tr>
+            <tr><td>4</td><td>Hypocentral depth shallowing into the locked zone · new idea</td><td>+0.0008</td></tr>
+            <tr><td>5</td><td>Slow slip that held in three eras</td><td>+0.0004</td></tr>
+            <tr><td>6</td><td>Epicentral centroid drift and diffusivity · new idea</td><td>+0.0004</td></tr>
+            <tr><td>7</td><td>Accelerating moment release curvature · new idea</td><td>+0.0003</td></tr>
+            <tr><td>8</td><td>Middle group vote</td><td>+0.0001</td></tr>
+            <tr><td>9</td><td>Polar field that held in three eras</td><td>+0.0001</td></tr>
+            <tr><td>10</td><td>Quiet catalog</td><td>+0.0000</td></tr>
+            <tr><td>11</td><td>Fade a hot score</td><td>+0.0000</td></tr>
+            <tr><td>12</td><td>Loud call in a quiet stretch</td><td>+0.0000</td></tr>
+            <tr><td>13</td><td>Usual rate is climbing</td><td>+0.0000</td></tr>
+            <tr><td>14</td><td>Alarm that held in three eras</td><td>-0.0000</td></tr>
+            <tr><td>15</td><td>Neutrons that held in three eras</td><td>+0.0000</td></tr>
+            <tr><td>16</td><td>Seismic moment budget deficit and release concentration · new idea</td><td>+0.0000</td></tr>
+            <tr><td>17</td><td>Interface quakes that held in three eras</td><td>-0.0001</td></tr>
+            <tr><td>18</td><td>Stochastic-declustering background probability · new idea</td><td>-0.0001</td></tr>
+            <tr><td>19</td><td>Inverse-Omori foreshock acceleration · new idea</td><td>-0.0001</td></tr>
+            <tr><td>20</td><td>M8 seismic flow and Benioff strain acceleration · new idea</td><td>-0.0002</td></tr>
+            <tr><td>21</td><td>Hold the window open</td><td>-0.0003</td></tr>
+            <tr><td>22</td><td>Polar field is high</td><td>-0.0003</td></tr>
+            <tr><td>23</td><td>Quieter than the aftershock model expects · new idea</td><td>-0.0003</td></tr>
+            <tr><td>24</td><td>Chandler polar-motion excitation and wobble torque · new idea</td><td>-0.0003</td></tr>
+            <tr><td>25</td><td>14-day alarm, top 15%</td><td>-0.0004</td></tr>
+            <tr><td>26</td><td>Score is speeding up</td><td>-0.0004</td></tr>
+            <tr><td>27</td><td>Nowcasting: small-quake count since the last big shock · new idea</td><td>-0.0004</td></tr>
+            <tr><td>28</td><td>Interface and slab</td><td>-0.0006</td></tr>
+            <tr><td>29</td><td>Neutrons are low</td><td>-0.0006</td></tr>
+            <tr><td>30</td><td>Bath's-law aftershock magnitude gap · new idea</td><td>-0.0007</td></tr>
+            <tr><td>31</td><td>14-day alarm, top half</td><td>-0.0008</td></tr>
+            <tr><td>32</td><td>Aftershocks that died out too fast · new idea</td><td>-0.0008</td></tr>
+            <tr><td>33</td><td>Small quakes crowd into less space · new idea</td><td>-0.0008</td></tr>
+            <tr><td>34</td><td>Hidden active state of the catalog · new idea</td><td>-0.0008</td></tr>
+            <tr><td>35</td><td>First crossing</td><td>-0.0009</td></tr>
+            <tr><td>36</td><td>Groups disagree</td><td>-0.0010</td></tr>
+            <tr><td>37</td><td>Fractal dimension and spatial entropy of epicenters · new idea</td><td>-0.0010</td></tr>
+            <tr><td>38</td><td>ETAS transformed-time residual shape · new idea</td><td>-0.0010</td></tr>
+            <tr><td>39</td><td>Stress meter: the b-value drops · new idea</td><td>-0.0011</td></tr>
+            <tr><td>40</td><td>Moment-tensor slip alignment and thrust balance · new idea</td><td>-0.0011</td></tr>
+            <tr><td>41</td><td>Pattern informatics: spatial cells changing rate together · new idea</td><td>-0.0012</td></tr>
+            <tr><td>42</td><td>14-day alarm, top 40%</td><td>-0.0014</td></tr>
+            <tr><td>43</td><td>Neighbor fault leads</td><td>-0.0014</td></tr>
+            <tr><td>44</td><td>Sum of the other places</td><td>-0.0015</td></tr>
+            <tr><td>45</td><td>Crest only</td><td>-0.0016</td></tr>
+            <tr><td>46</td><td>Small quakes clump into clusters · new idea</td><td>-0.0016</td></tr>
+            <tr><td>47</td><td>Volcanic eruption pulse and tectonic coupling · new idea</td><td>-0.0017</td></tr>
+            <tr><td>48</td><td>Successive-event network clustering and hubs · new idea</td><td>-0.0017</td></tr>
+            <tr><td>49</td><td>Sun is loud</td><td>-0.0018</td></tr>
+            <tr><td>50</td><td>Tides: big quakes favored when tide stress is high · new idea</td><td>-0.0018</td></tr>
+            <tr><td>51</td><td>Earth's spin slowed four to six years earlier · new idea</td><td>-0.0020</td></tr>
+            <tr><td>52</td><td>Interevent burstiness and memory between quakes · new idea</td><td>-0.0020</td></tr>
+            <tr><td>53</td><td>A down group cancels</td><td>-0.0021</td></tr>
+            <tr><td>54</td><td>Online expert mixture of all 69 rules, weighted by closed-window skill · new idea (12 cards)</td><td>-0.0021</td></tr>
+            <tr><td>55</td><td>Trust earned last quarter</td><td>-0.0022</td></tr>
+            <tr><td>56</td><td>Natural-time entropy change under time reversal · new idea</td><td>-0.0022</td></tr>
+            <tr><td>57</td><td>14-day alarm, top 30%</td><td>-0.0023</td></tr>
+            <tr><td>58</td><td>Sudden jump</td><td>-0.0027</td></tr>
+            <tr><td>59</td><td>Slow slip is high</td><td>-0.0038</td></tr>
+            <tr><td>60</td><td>Short window must agree</td><td>-0.0039</td></tr>
+            <tr><td>61</td><td>Only trust a louder call</td><td>-0.0041</td></tr>
+            <tr><td>62</td><td>Alarm plus rarity</td><td>-0.0051</td></tr>
+            <tr><td>63</td><td>Previous window</td><td>-0.0057</td></tr>
+            <tr><td>64</td><td>After a quiet window</td><td>-0.0058</td></tr>
+            <tr><td>65</td><td>Gap above the usual rate</td><td>-0.0059</td></tr>
+            <tr><td>66</td><td>Alarm, then size</td><td>-0.0060</td></tr>
+            <tr><td>67</td><td>Tide must agree</td><td>-0.0060</td></tr>
+            <tr><td>68</td><td>Neighbor already shook</td><td>-0.0062</td></tr>
+            <tr><td>69</td><td>Four old measurements</td><td>-0.0064</td></tr>
+            <tr><td>70</td><td>The crowd: every rule already tried, weighted on old years · new idea (12 cards)</td><td>-0.0064</td></tr>
+            <tr><td>71</td><td>Weekday</td><td>-0.0071</td></tr>
+            <tr><td>72</td><td>One best group</td><td>-0.0073</td></tr>
+            <tr><td>73</td><td>Hot versus its own month</td><td>-0.0074</td></tr>
+            <tr><td>74</td><td>Solar-cycle season</td><td>-0.0074</td></tr>
+            <tr><td>75</td><td>Lunar phase</td><td>-0.0076</td></tr>
+            <tr><td>76</td><td>Three windows agree</td><td>-0.0085</td></tr>
+            <tr><td>77</td><td>3-day rarity</td><td>-0.0098</td></tr>
+            <tr><td>78</td><td>Model and groups disagree</td><td>-0.0105</td></tr>
+            <tr><td>79</td><td>Only while skill is up</td><td>-0.0107</td></tr>
+            <tr><td>80</td><td>Three loud days</td><td>-0.0114</td></tr>
+            <tr><td>81</td><td>Calendar month</td><td>-0.0120</td></tr>
+            <tr><td>82</td><td>Bin map</td><td>-0.0123</td></tr>
+            <tr><td>83</td><td>Recent score levels</td><td>-0.0138</td></tr>
+            <tr><td>84</td><td>Rarity sets the rules</td><td>-0.0155</td></tr>
+            <tr><td>85</td><td>Shrink the move</td><td>-0.0173</td></tr>
+            <tr><td>86</td><td>Trust it after a bad year</td><td>-0.0227</td></tr>
+            <tr><td>87</td><td>Odds, not points</td><td>-0.0231</td></tr>
+            <tr><td>88</td><td>Both tails</td><td>-0.0255</td></tr>
+            <tr><td>89</td><td>Only trust a quieter call</td><td>-0.0293</td></tr>
+            <tr><td>90</td><td>Ignore a near miss</td><td>-0.0327</td></tr>
+            <tr><td>91</td><td>Stay home</td><td>-0.0333</td></tr>
+            <tr><td>92</td><td>Current card</td><td>-0.0334</td></tr>
+            <tr><td>93</td><td>Only the leftover</td><td>-0.0334</td></tr>
+            <tr><td>94</td><td>Misses count triple</td><td>-0.0342</td></tr>
+            <tr><td>95</td><td>Eight sign patterns</td><td>-0.0351</td></tr>
+            <tr><td>96</td><td>Agree or stay</td><td>-0.0677</td></tr>
+            <tr><td>97</td><td>Earned cap</td><td>-0.0679</td></tr>
+            <tr><td>98</td><td>Stack the one-day chance</td><td>-0.3169</td></tr>
+            <tr><td>99</td><td>Matched mornings</td><td>-0.5216</td></tr>
+          </tbody>
+        </table></div>
+      </article>
+      <article class="card">
+        <div class="filters">
+          <label>Answer key
+            <select id="st-tape">
+              <option value="strategy_tape_2008">Version 1</option>
+            </select>
+          </label>
+          <label>Window
+            <select id="st-horizon">
+              <option value="1">1 day</option>
+              <option value="3" selected>3 days</option>
+              <option value="7">7 days</option>
+              <option value="30">30 days</option>
+            </select>
+          </label>
+          <label>Place
+            <select id="st-region">
+              <option value="all" selected>All four</option>
+              <option value="global">Earth-wide</option>
+              <option value="hikurangi">Hikurangi</option>
+              <option value="alpine">Alpine Fault</option>
+              <option value="kermadec">Kermadec</option>
+            </select>
+          </label>
+          <label>Rule
+            <select id="st-strategy">
+              <option value="best_conjunction" selected>1. Pair that held from 1990 to 2008 (+0.0020)</option>
+              <option value="stable_slowslip">5. Slow slip that held in three eras (+0.0004)</option>
+              <option value="median_groups">8. Middle group vote (+0.0001)</option>
+              <option value="stable_spf">9. Polar field that held in three eras (+0.0001)</option>
+              <option value="quiet_catalog">10. Quiet catalog (+0.0000)</option>
+              <option value="fade">11. Fade a hot score (+0.0000)</option>
+              <option value="quiet_decade">12. Loud call in a quiet stretch (+0.0000)</option>
+              <option value="climate_rise">13. Usual rate is climbing (+0.0000)</option>
+              <option value="stable_alarm">14. Alarm that held in three eras (-0.0000)</option>
+              <option value="stable_neutrons">15. Neutrons that held in three eras (+0.0000)</option>
+              <option value="stable_interface">17. Interface quakes that held in three eras (-0.0001)</option>
+              <option value="hold">21. Hold the window open (-0.0003)</option>
+              <option value="spf_high">22. Polar field is high (-0.0003)</option>
+              <option value="alarm_14_15">25. 14-day alarm, top 15% (-0.0004)</option>
+              <option value="accel">26. Score is speeding up (-0.0004)</option>
+              <option value="pair">28. Interface and slab (-0.0006)</option>
+              <option value="neutron_low">29. Neutrons are low (-0.0006)</option>
+              <option value="alarm_14_50">31. 14-day alarm, top half (-0.0008)</option>
+              <option value="crossing">35. First crossing (-0.0009)</option>
+              <option value="group_spread">36. Groups disagree (-0.0010)</option>
+              <option value="alarm_14_40">42. 14-day alarm, top 40% (-0.0014)</option>
+              <option value="cross_lead">43. Neighbor fault leads (-0.0014)</option>
+              <option value="peer_sum">44. Sum of the other places (-0.0015)</option>
+              <option value="crest">45. Crest only (-0.0016)</option>
+              <option value="solar_high">49. Sun is loud (-0.0018)</option>
+              <option value="veto">53. A down group cancels (-0.0021)</option>
+              <option value="online_trust">55. Trust earned last quarter (-0.0022)</option>
+              <option value="alarm_14_30">57. 14-day alarm, top 30% (-0.0023)</option>
+              <option value="jump">58. Sudden jump (-0.0027)</option>
+              <option value="slowslip_high">59. Slow slip is high (-0.0038)</option>
+              <option value="cross_horizon">60. Short window must agree (-0.0039)</option>
+              <option value="believer">61. Only trust a louder call (-0.0041)</option>
+              <option value="alarm_rarity">62. Alarm plus rarity (-0.0051)</option>
+              <option value="markov">63. Previous window (-0.0057)</option>
+              <option value="after_quiet">64. After a quiet window (-0.0058)</option>
+              <option value="residual_alarm">65. Gap above the usual rate (-0.0059)</option>
+              <option value="alarm">66. Alarm, then size (-0.0060)</option>
+              <option value="tide_gate">67. Tide must agree (-0.0060)</option>
+              <option value="peer_outcome">68. Neighbor already shook (-0.0062)</option>
+              <option value="four_linear">69. Four old measurements (-0.0064)</option>
+              <option value="weekday">71. Weekday (-0.0071)</option>
+              <option value="one_group">72. One best group (-0.0073)</option>
+              <option value="trailing_rank">73. Hot versus its own month (-0.0074)</option>
+              <option value="solar_phase">74. Solar-cycle season (-0.0074)</option>
+              <option value="lunar">75. Lunar phase (-0.0076)</option>
+              <option value="stack_hot">76. Three windows agree (-0.0085)</option>
+              <option value="rarity_3_200">77. 3-day rarity (-0.0098)</option>
+              <option value="contradict">78. Model and groups disagree (-0.0105)</option>
+              <option value="equity">79. Only while skill is up (-0.0107)</option>
+              <option value="run3">80. Three loud days (-0.0114)</option>
+              <option value="month_rate">81. Calendar month (-0.0120)</option>
+              <option value="bin">82. Bin map (-0.0123)</option>
+              <option value="online_decile">83. Recent score levels (-0.0138)</option>
+              <option value="rarity">84. Rarity sets the rules (-0.0155)</option>
+              <option value="shrink">85. Shrink the move (-0.0173)</option>
+              <option value="contrarian">86. Trust it after a bad year (-0.0227)</option>
+              <option value="odds">87. Odds, not points (-0.0231)</option>
+              <option value="two_sided">88. Both tails (-0.0255)</option>
+              <option value="skeptic">89. Only trust a quieter call (-0.0293)</option>
+              <option value="deadzone">90. Ignore a near miss (-0.0327)</option>
+              <option value="stay">91. Stay home (-0.0333)</option>
+              <option value="current">92. Current card (-0.0334)</option>
+              <option value="leftover">93. Only the leftover (-0.0334)</option>
+              <option value="cost3">94. Misses count triple (-0.0342)</option>
+              <option value="pattern8">95. Eight sign patterns (-0.0351)</option>
+              <option value="agree">96. Agree or stay (-0.0677)</option>
+              <option value="earned">97. Earned cap (-0.0679)</option>
+              <option value="compound">98. Stack the one-day chance (-0.3169)</option>
+              <option value="matched">99. Matched mornings (-0.5216)</option>
+            </select>
+          </label>
+          <label>Delay, days
+            <input id="st-lag" type="number" min="0" max="180" step="1" value="0" />
+          </label>
+          <label>Alarm, top share
+            <input id="st-alarm" type="number" min="0.05" max="0.9" step="0.05" value="0.2" />
+          </label>
+          <label>Rarity constant
+            <input id="st-rarity" type="number" min="1" max="500" step="1" value="50" />
+          </label>
+          <label>Shrink factor
+            <input id="st-shrink" type="number" min="0" max="1" step="0.05" value="1" />
+          </label>
+          <label>Odds factor
+            <input id="st-odds" type="number" min="0" max="1" step="0.05" value="1" />
+          </label>
+          <label>Bins
+            <input id="st-bins" type="number" min="2" max="10" step="1" value="5" />
+          </label>
+          <label>Groups that must agree
+            <input id="st-agree" type="number" min="2" max="8" step="1" value="3" />
+          </label>
+          <label>Neighbor mornings
+            <input id="st-k" type="number" min="5" max="200" step="5" value="40" />
+          </label>
+          <label><input id="st-shrink-auto" type="checkbox" checked /> Choose shrink on check years</label>
+          <label><input id="st-odds-auto" type="checkbox" checked /> Choose odds on check years</label>
+          <label><input id="st-k-auto" type="checkbox" checked /> Choose neighbors on check years</label>
+          <label><input id="st-readings" type="checkbox" /> Current card includes reading votes</label>
+          <button type="button" id="st-go" class="btn">Run replay</button>
+          <button type="button" id="st-save" class="btn">Save this card</button>
+        </div>
+        <p class="hint" id="st-note"></p>
+        <div class="table-wrap"><table id="st-out"></table></div>
+      </article>
+      <article class="card" id="st-cards-section">
+        <h2>3-Day Strategy Cards (All Strategies + AI Lab)</h2>
+        <p class="hint" id="sc-note">Every core rule, idea-bench physics signal, standalone model/sensor, recent research signal, and AI-evolved strategy issuing a leak-free 3-day chance.</p>
+        <div class="filters">
+          <label>Group
+            <select id="sc-cat">
+              <option value="all" selected>All strategies</option>
+              <option value="core">Core Desk Rules (69)</option>
+              <option value="idea_bench">Idea-Bench Physics (33)</option>
+              <option value="feature_model">Standalone Models &amp; Sensors (26)</option>
+              <option value="recent_research">Recent Research Signals (16)</option>
+              <option value="ai_evolved">AI Self-Learning &amp; Evolved</option>
+            </select>
+          </label>
+          <label>Place
+            <select id="sc-region">
+              <option value="all" selected>All four</option>
+              <option value="global">Earth-wide</option>
+              <option value="hikurangi">Hikurangi</option>
+              <option value="alpine">Alpine Fault</option>
+              <option value="kermadec">Kermadec</option>
+            </select>
+          </label>
+          <label>Sort by
+            <select id="sc-sort">
+              <option value="delta" selected>Largest move vs usual</option>
+              <option value="p">Highest chance</option>
+              <option value="gain">2009+ rehearsal gain</option>
+              <option value="live">Closed live gain</option>
+              <option value="evalue">Anytime E-value</option>
+            </select>
+          </label>
+          <label>Search
+            <input id="sc-search" type="text" placeholder="Filter rule or signal…" />
+          </label>
+          <button type="button" id="sc-issue" class="btn">Issue today’s 3-day cards</button>
+        </div>
+        <div class="table-wrap"><table id="sc-out"></table></div>
+      </article>
+      <article class="card" id="st-ai-lab">
+        <h2>AI Self-Learning Lab (Red Queen + Anytime E-Values)</h2>
+        <p class="hint">Continuously learns from closed live cards via anytime-valid Kelly E-values, causal Meta-Hedge weighting, Red Queen evolutionary AST discovery + Skeptic surrogate gating, and optional Google Colab Pro GPU packs (Seismic-PFN + Neural World GRU).</p>
+        <div class="controls">
+          <button type="button" id="ai-evolve-btn" class="btn">Run Evolution Cycle</button>
+          <button type="button" id="ai-colab-btn" class="btn ghost">Export Colab GPU Pack</button>
+        </div>
+        <p class="hint" id="ai-lab-note">Loading AI Self-Learning Lab state…</p>
+        <div class="table-wrap"><table id="ai-lab-registry"></table></div>
+        <div class="table-wrap"><table id="ai-lab-evalues"></table></div>
+      </article>
+      <article class="card">
+        <h2>Each card on its own</h2>
+        <p class="hint" id="sep-note">Each place and each window length is scored by itself. Marked-up windows have to be the ones that happened. Staying on the usual rate is a tie.</p>
+        <div class="controls">
+          <label>Answer key
+            <select id="sep-key">
+              <option value="fresh.v1">Version 1</option>
+              <option value="fresh.v2">Version 2</option>
+            </select>
+          </label>
+          <label>Window
+            <select id="sep-horizon">
+              <option value="3">3 days</option>
+              <option value="7">7 days</option>
+              <option value="30" selected>30 days</option>
+              <option value="all">All lengths</option>
+            </select>
+          </label>
+          <label>Place
+            <select id="sep-place">
+              <option value="all">All four</option>
+              <option value="global">Earth-wide</option>
+              <option value="hikurangi">Hikurangi</option>
+              <option value="alpine">Alpine Fault</option>
+              <option value="kermadec">Kermadec</option>
+            </select>
+          </label>
+          <label><input id="sep-ties" type="checkbox" /> Show rules that stayed on the usual rate</label>
+        </div>
+        <div class="table-wrap"><table id="sep-out"></table></div>
+      </article>
+      <article class="card">
+        <h2>Research ideas</h2>
+        <p class="hint" id="idea-note">Each idea sets its odds on years before 1990, picks its settings on 1990–2008, and is checked once on 2009 onward, for each place and window length.</p>
+        <div class="table-wrap"><table id="idea-out"></table></div>
+      </article>
+      <article class="card">
+        <h2>Forecast archive</h2>
+        <p class="hint" id="st-attempts-note">Every replay is kept here as dated chances. They are for later scoring. They are not the live exam.</p>
+        <div class="table-wrap"><table id="st-attempts"></table></div>
+      </article>
+      <article class="card">
+        <h2>Saved cards</h2>
+        <p class="hint" id="st-saved-note">A saved card keeps its knobs. New rules on the desk do not change it. Only windows that close after the save count as new evidence.</p>
+        <div class="table-wrap"><table id="st-saved"></table></div>
+      </article>
+      <article class="card">
+        <h2>Catalog benchmark</h2>
+        <p class="hint" id="cat-note">ETAS plus a medium-term addition, on the version 2 answer key. It sits beside the live card and does not replace it.</p>
+        <div class="table-wrap"><table id="cat-out"></table></div>
+      </article>
+    </section>
+
+    <section id="lab" class="panel" role="tabpanel">
+      <header class="page-head">
+        <h2>Workshop</h2>
+        <p class="hint">Health checks, model versions, and research scans. Nothing here replaces the published chance unless Results already show it beat the typical year.</p>
+      </header>
+      <nav class="lab-nav" aria-label="Workshop sections">
+        <button type="button" class="btn ghost" data-scroll="lab-watch">Publishing</button>
+        <button type="button" class="btn ghost" data-scroll="lab-hunt">Signal hunt</button>
+        <button type="button" class="btn ghost" data-scroll="lab-brain">Learner</button>
+        <button type="button" class="btn ghost" data-scroll="lab-backtest">Replay a week</button>
+      </nav>
+      <div class="grid stats hero" id="stat-grid"></div>
+      <div class="split">
+        <article class="card" id="lab-watch">
+          <h2>Can we publish this morning?</h2>
+          <p class="hint">The earthquake catalog and the solar-wind feed must be fresh. If they are late, we keep yesterday’s cards and do not publish new ones.</p>
+          <div id="watchdog-out"></div>
+        </article>
+        <article class="card" id="lab-registry">
+          <h2>Which model wrote these cards?</h2>
+          <p class="hint">Each published set is pinned to a version. A later fit writes a new version. It does not erase the old one.</p>
+          <div id="registry-out"></div>
+        </article>
+      </div>
+      <details class="fold" id="store-fold">
+        <summary>What is in the store</summary>
+        <div class="grid stats dense" id="store-grid"></div>
+      </details>
+      <details class="fold">
+        <summary>How a published chance is made</summary>
+        <p>Each row is a dated call: a 30-day window, a place, a magnitude floor, and either a chance or an alert. Earth-wide calls ask about magnitude 7+. Hikurangi and the Alpine Fault ask about magnitude 5+. Kermadec asks about magnitude 6+. Hits are judged on the final earthquake bulletin, not the first automatic location.</p>
+      </details>
+
+      <article class="card" id="lab-hunt">
+        <h2>Signal hunt — first large quake</h2>
+        <p class="hint">Looks at every source we have. Early years propose a link. Later train years must point the same way — that is “held.” A held row is a correlation, not a forecast, and it does not change the published number.</p>
+        <div id="hunt-summary"></div>
+        <h3>Held on later train years</h3>
+        <p class="hint">Looked real on early years, and still pointed the same way later. After-2018 replay is extra — it does not confirm the link.</p>
+        <div class="table-wrap"><table id="hunt-confirmed"></table></div>
+        <h3>Loudest on old years</h3>
+        <p class="hint">What the scan shouted loudest before we asked later years. Most of this is chance.</p>
+        <div class="table-wrap"><table id="hunt-loudest"></table></div>
+        <h3>After subtracting the typical year</h3>
+        <p class="hint">Same sources, now asking what is left after the typical five-year rate. Includes quiet mornings and Earth-wide M8. Still research only.</p>
+        <div id="hunt-honest-summary"></div>
+        <div class="table-wrap"><table id="hunt-honest-confirmed"></table></div>
+        <h3>Grouped by family</h3>
+        <div class="table-wrap"><table id="hunt-honest-families"></table></div>
+      </article>
+
+      <article class="card" id="lab-hunt-sequence">
+        <h2>Signal hunt — foreshock sequences</h2>
+        <p class="hint">Looks only at sequence shape and catalog foreshock counts — not solar wind or TEC. A held row is a correlation, not a forecast.</p>
+        <div id="hunt-seq-summary"></div>
+        <h3>Held on later train years</h3>
+        <p class="hint">Looked real on early years, and still pointed the same way later.</p>
+        <div class="table-wrap"><table id="hunt-seq-confirmed"></table></div>
+        <h3>Loudest on old years</h3>
+        <p class="hint">What the sequence scan shouted loudest before we asked later years. Most of this is chance.</p>
+        <div class="table-wrap"><table id="hunt-seq-loudest"></table></div>
+      </article>
+
+      <article class="card" id="lab-backtest">
+        <h2>Replay a finished week</h2>
+        <p class="hint">Cards wait for a live window to finish. This bench does not. It scores every later morning whose next 30 days are already in the catalog.</p>
+        <div class="filters">
+          <label>Signal
+            <select id="bt-driver"></select>
+          </label>
+          <label>Lag
+            <select id="bt-lag">
+              <option value="0">same day</option>
+              <option value="1">1 day later</option>
+              <option value="2">2 days later</option>
+              <option value="3">3 days later</option>
+              <option value="7">1 week later</option>
+              <option value="14">2 weeks later</option>
+              <option value="30">1 month later</option>
+            </select>
+          </label>
+          <label>Place
+            <select id="bt-region">
+              <option value="global">Earth-wide M≥7</option>
+              <option value="hikurangi">Hikurangi M≥5</option>
+              <option value="alpine">Alpine Fault M≥5</option>
+              <option value="kermadec">Kermadec M≥6</option>
+              <option value="japan">Japan M≥6 (practice)</option>
+              <option value="chile">Chile M≥6 (practice)</option>
+            </select>
+          </label>
+          <label>How often on
+            <select id="bt-share">
+              <option value="0.1">rarest 10%</option>
+              <option value="0.2" selected>top 20%</option>
+              <option value="0.3">top 30%</option>
+              <option value="0.5">half the days</option>
+            </select>
+          </label>
+          <button type="button" id="bt-go" class="btn">Replay</button>
+        </div>
+        <div id="bt-out"></div>
+        <h3>Hunt suspects, already scored</h3>
+        <p class="hint">If we had turned this signal on in the old years, what would later years have done?</p>
+        <div class="table-wrap"><table id="bt-pack"></table></div>
+      </article>
+
+      <article class="card" id="lab-brain">
+        <h2>One learner, every signal</h2>
+        <p class="hint">The hunt tests one knob at a time. This tree sees every source together, then fits what is left after the typical year. A last-two-week tree, an M8 track, and a quiet-start track sit beside it. It does not write the published chance.</p>
+        <p class="banner" id="brain-banner"></p>
+        <div class="row">
+          <button type="button" id="brain-go" class="btn">Learn again</button>
+        </div>
+        <p class="hint" id="promote-note"></p>
+        <p class="hint" id="transfer-note"></p>
+        <div class="grid stats" id="brain-stats"></div>
+        <details class="fold">
+          <summary>Full learn note</summary>
+          <p class="hint" id="brain-note"></p>
+        </details>
+        <h3>What it is using</h3>
+        <div class="table-wrap"><table id="brain-conn"></table></div>
+        <h3>What it tried next</h3>
+        <div class="table-wrap"><table id="brain-exp"></table></div>
+        <h3>Journal</h3>
+        <div class="table-wrap"><table id="brain-journal"></table></div>
+      </article>
+    </section>
+  </main>
+
+  <div id="day-drawer" class="drawer" hidden>
+    <div class="drawer-scrim" data-drawer-close></div>
+    <aside class="drawer-panel" role="dialog" aria-modal="true" aria-labelledby="drawer-title">
+      <div class="drawer-top">
+        <h2 id="drawer-title">Morning</h2>
+        <button type="button" id="drawer-close" class="btn ghost">Close</button>
+      </div>
+      <div id="drawer-body"></div>
+    </aside>
+  </div>
+
+  <script src="https://unpkg.com/globe.gl@2.41.4/dist/globe.gl.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
+  <script src="data.js"></script>
+  <script src="app.js?v=earth-v55"></script>
+</body>
+</html>

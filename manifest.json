@@ -1,0 +1,28 @@
+{
+  "endpoints": {
+    "/api/snapshot": "ok",
+    "/api/globe": "ok",
+    "/api/sources": "ok",
+    "/api/hunt?fresh=1": "ok",
+    "/api/hunt?sequence=1": "ok",
+    "/api/series": "ok",
+    "/api/quakes": "ok",
+    "/api/ledger": "ok",
+    "/api/backtest": "ok",
+    "/api/learn": "ok"
+  },
+  "source_head": "df31bda",
+  "note": "read-only; writes only into ./site/",
+  "series_days_kept": 180,
+  "ledger_total": 11522,
+  "day_count": 14,
+  "day_window": 14,
+  "distinct_issue_days_total": 2861,
+  "built": "2026-12-07T11:15:25Z",
+  "static_assets": {
+    "index.html": "dff9d6340c717aa6b935ea49192f9f2899b774410cac6a1172ca0b146993d4f1",
+    "style.css": "bd1cba594ca638f653c15f9f8f1fbb4414e07b9d29be25c868bd37f9ba9bf8a1",
+    "app.js": "c6d7f760b5c29743738e4683864880ee9581c6b2fdfd88b1cd6ab50825ddf764",
+    "data.js": "1d235cd3475436eaefea93d70d56be73f8e8accf663ff4560be08a3d772c9b06"
+  }
+}
