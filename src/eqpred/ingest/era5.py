@@ -8,14 +8,16 @@ import numpy as np
 import pandas as pd
 
 from eqpred.records import iso
+from eqpred.regions import lon_spans
 
 SOURCE = "copernicus.era5"
 LICENSE = "https://cds.climate.copernicus.eu/datasets/reanalysis-era5-single-levels"
 # ERA5 preliminary is ~5 days late; final later. Gate as conservative.
 LATENCY = timedelta(days=5)
 DATASET = "reanalysis-era5-single-levels"
-# NZ + Kermadec, no dateline wrap. CDS area is North / West / South / East.
-AREA = [-25.0, 165.0, -48.0, 179.5]
+# NZ + Kermadec across the dateline (165E..175W). CDS area is North / West / South / East.
+AREAS = [[-25.0, lo, -48.0, hi] for lo, hi in lon_spans(165.0, -175.0)]
+AREA = AREAS[0]
 VARIABLES = ("surface_pressure", "volumetric_soil_water_layer_1")
 
 
@@ -48,7 +50,7 @@ def parse_era5_netcdf(path: Path) -> pd.DataFrame:
         def _mean(name: str) -> np.ndarray | None:
             if name not in ds.variables:
                 return None
-            arr = np.asarray(ds[name][:], dtype=float)
+            arr = np.asarray(np.ma.filled(ds[name][:], np.nan), dtype=float)
             if hasattr(ds[name], "missing_value"):
                 arr = np.where(arr == ds[name].missing_value, np.nan, arr)
             # time, lat, lon
@@ -109,16 +111,19 @@ def pull_era5(start: datetime, end: datetime, ingest_run_id: str) -> pd.DataFram
             request = _year_request(year, start, end)
             if not request["month"]:
                 continue
-            dest = tmp_path / f"era5_{year}.nc"
-            print(f"  ERA5 {year} months={','.join(request['month'])}", flush=True)
-            client.retrieve(DATASET, request, str(dest))
-            frames.append(parse_era5_netcdf(dest))
+            for span_idx, area in enumerate(AREAS):
+                req_span = {**request, "area": area}
+                dest = tmp_path / f"era5_{year}_{span_idx}.nc"
+                print(f"  ERA5 {year} span={span_idx} months={','.join(request['month'])}", flush=True)
+                client.retrieve(DATASET, req_span, str(dest))
+                frames.append(parse_era5_netcdf(dest))
     if not frames:
         return pd.DataFrame()
     raw = pd.concat(frames, ignore_index=True)
     raw = raw.loc[(raw["observed_at"] >= start) & (raw["observed_at"] < end)]
     if raw.empty:
         return pd.DataFrame()
+    raw = raw.groupby("observed_at", as_index=False)[["era5_sp_pa", "era5_swvl1"]].mean()
     out = []
     for rec in raw.to_dict(orient="records"):
         observed = rec["observed_at"].to_pydatetime() if hasattr(rec["observed_at"], "to_pydatetime") else rec["observed_at"]

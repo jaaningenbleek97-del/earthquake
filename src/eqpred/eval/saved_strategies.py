@@ -118,7 +118,7 @@ def drop_card(card_id: str, root: Path | None = None) -> None:
         _write(store, root)
 
 
-def _cards(horizon: int, packed, meta) -> tuple[list[dict[str, Any]], np.ndarray, pd.DatetimeIndex]:
+def _cards(horizon: int, packed, meta, root: Path | None = None) -> tuple[list[dict[str, Any]], np.ndarray, pd.DatetimeIndex]:
     info = meta["horizons"][str(horizon)]
     fit = packed[f"{horizon}_fit"]
     val = packed[f"{horizon}_val"]
@@ -141,6 +141,7 @@ def _cards(horizon: int, packed, meta) -> tuple[list[dict[str, Any]], np.ndarray
                 "exam": exam,
                 "purge": horizon,
                 "horizon": horizon,
+                "root": root,
             }
         )
     peers = {card["region"]: card["model"] for card in built}
@@ -298,7 +299,7 @@ def score_saved(root: Path | None = None) -> dict[str, Any]:
         if tape is not None and str(horizon) in tape["meta"]["horizons"]:
             key = (tape_name, horizon)
             if key not in bundles:
-                bundles[key] = _cards(horizon, tape["npz"], tape["meta"])
+                bundles[key] = _cards(horizon, tape["npz"], tape["meta"], root=root)
             built, matrix, days = bundles[key]
         target = next((card for card in built or [] if card["region"] == spec["region"]), None)
         if target is None:
@@ -334,12 +335,22 @@ def score_saved(root: Path | None = None) -> dict[str, Any]:
         else:
             status = "waiting"
         saved_fit = spec.get("tape_fit")
+        finite_idx = np.flatnonzero(np.isfinite(pred) & np.isfinite(target["c"]))
+        last_i = int(finite_idx[-1]) if finite_idx.size else None
+        latest_day = None if last_i is None else days[last_i].date().isoformat()
+        latest_p = None if last_i is None else round(float(pred[last_i]), 4)
+        latest_u = None if last_i is None else round(float(target["c"][last_i]), 4)
         scored.append(
             {
                 **heading,
                 "magnitude_min": target["mag"],
                 "label_version": int(meta.get("label_version") or 1),
                 "refit_since_save": bool(saved_fit) and saved_fit != meta.get("fit_hash"),
+                "latest_day": latest_day,
+                "latest_p": latest_p,
+                "latest_usual_p": latest_u,
+                "chance_plain": None if latest_p is None else f"{round(latest_p * 100):g} in 100",
+                "usual_plain": None if latest_u is None else f"{round(latest_u * 100):g} in 100",
                 "develop": dev,
                 "rehearsal": later,
                 "since_save": ahead,

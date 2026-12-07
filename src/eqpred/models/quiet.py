@@ -46,10 +46,12 @@ def ready_train_mask(
     issue_time: pd.Series,
     train_end: str,
     spinup_days: int = SPINUP_DAYS,
+    horizon_days: int = 30,
 ) -> np.ndarray:
-    start = parse_utc(issue_time).min()
-    ready = parse_utc(issue_time) >= (start + pd.Timedelta(days=spinup_days))
-    in_train = parse_utc(issue_time) < utc_ts(train_end)
+    stamps = parse_utc(issue_time)
+    start = stamps.min()
+    ready = stamps >= (start + pd.Timedelta(days=spinup_days))
+    in_train = (stamps + pd.Timedelta(days=int(horizon_days))) <= utc_ts(train_end)
     return (ready & in_train).to_numpy()
 
 
@@ -58,9 +60,10 @@ def issued_train_mask(
     train_end: str,
     scale_start: str = ISSUED_SCALE_START,
     spinup_days: int = SPINUP_DAYS,
+    horizon_days: int = 30,
 ) -> np.ndarray:
     """Train mask for issued scale and garnish. Starts 2016, not the OMNI min."""
-    base = ready_train_mask(issue_time, train_end, spinup_days=spinup_days)
+    base = ready_train_mask(issue_time, train_end, spinup_days=spinup_days, horizon_days=horizon_days)
     recent = parse_utc(issue_time) >= utc_ts(scale_start)
     return base & recent.to_numpy()
 

@@ -820,17 +820,19 @@ def test_shared_family_indices_keep_every_live_family():
     )
     y = (rng.random(n) > 0.7).astype(int)
     kept, families = _shared_family_indices(raw_x, names, y, fit)
-    assert set(families) >= {"solar", "wave2", "geometry", "climate", "graph", "spf", "migration", "combo"}
+    assert set(families) >= {"solar", "wave2", "geometry", "climate", "spf", "combo"}
     assert "foil" not in families
+    assert "graph" not in families
+    assert "migration" not in families
     kept_names = {names[i] for i in kept}
     assert "proton_density_cm3" in kept_names
     assert "tec_tecu" in kept_names
     assert "lunar_phase" in kept_names
     assert "climate_nino34" in kept_names
-    assert "graph_inflow_hikurangi" in kept_names
     assert "spf_strength" in kept_names
-    assert "mig_along_hikurangi" in kept_names
     assert "x_kp_tidal_strain" in kept_names
+    assert "graph_inflow_hikurangi" not in kept_names
+    assert "mig_along_hikurangi" not in kept_names
     assert "dead_empty" not in kept_names
     assert "wiki_pageviews" not in kept_names
 

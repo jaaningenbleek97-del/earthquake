@@ -50,20 +50,31 @@ def week_mask(
     mask: np.ndarray,
     stride: int = HORIZON_DAYS,
     min_keep: int = MIN_WEEKLY,
-    fallback: bool = True,
+    fallback: bool = False,
+    days: pd.DatetimeIndex | None = None,
 ) -> np.ndarray:
-    """One morning per horizon.
+    """One morning per horizon (date-axis non-overlapping when `days` is given).
 
-    When `fallback` is True and there are too few strided mornings, return the
-    original daily mask. CSEP and official non-overlapping scores pass
-    `fallback=False` so a short sample cannot silently become overlapping days.
+    `fallback` defaults to False so short samples do not silently collapse back to
+    overlapping daily rows. Pass `fallback=True` only when overlap is explicitly requested.
     """
     mask = np.asarray(mask, dtype=bool)
     idx = np.flatnonzero(mask)
     if idx.size == 0:
         return mask
+    step = max(int(stride), 1)
     weekly = np.zeros(len(mask), dtype=bool)
-    weekly[idx[:: max(int(stride), 1)]] = True
+    if days is not None:
+        stamps = pd.DatetimeIndex(days).tz_convert("UTC").normalize() if pd.DatetimeIndex(days).tzinfo is not None else pd.DatetimeIndex(days).tz_localize("UTC").normalize()
+        gap = pd.Timedelta(days=step)
+        last_day: pd.Timestamp | None = None
+        for pos in idx:
+            day = stamps[pos]
+            if last_day is None or day >= last_day + gap:
+                weekly[pos] = True
+                last_day = day
+    else:
+        weekly[idx[::step]] = True
     if int(weekly.sum()) >= min_keep or not fallback:
         return weekly
     return mask

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import gzip
 import json
+import math
+import threading
 import traceback
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -26,6 +28,8 @@ from eqpred.ui.data import _trim_hunt, day_view, feature_series, globe_view, map
 from eqpred.ui.sources import build_sources_inventory
 
 STATIC = Path(__file__).resolve().parent / "static"
+MAX_BODY_BYTES = 1 << 20  # 1 MiB
+_TRAINER_LOCK = threading.Lock()
 _TRAINERS = {
     "/api/learn": run_learn,
     "/api/brain": run_brain,
@@ -34,6 +38,63 @@ _TRAINERS = {
     "/api/circus": run_circus,
     "/api/earth-state": run_earth_state,
 }
+
+
+class _HttpStatusError(Exception):
+    def __init__(self, status: int, message: str):
+        super().__init__(message)
+        self.status = int(status)
+        self.message = str(message)
+
+
+def _sanitize_json_value(obj: object) -> object:
+    if isinstance(obj, float):
+        return obj if math.isfinite(obj) else None
+    if isinstance(obj, dict):
+        return {k: _sanitize_json_value(v) for k, v in obj.items()}
+    if isinstance(obj, (list, tuple)):
+        return [_sanitize_json_value(v) for v in obj]
+    return obj
+
+
+def _parse_int_param(raw: str | None, default: int, *, min_val: int | None = None, max_val: int | None = None, name: str = "param") -> int:
+    if raw is None or raw == "":
+        return default
+    try:
+        val = int(raw)
+    except ValueError as exc:
+        raise ValueError(f"Invalid integer for {name}: {raw!r}") from exc
+    if min_val is not None and val < min_val:
+        raise ValueError(f"{name} must be >= {min_val}")
+    if max_val is not None and val > max_val:
+        raise ValueError(f"{name} must be <= {max_val}")
+    return val
+
+
+def _parse_float_param(raw: str | None, default: float | None, *, name: str = "param") -> float | None:
+    if raw is None or raw == "":
+        return default
+    try:
+        val = float(raw)
+    except ValueError as exc:
+        raise ValueError(f"Invalid number for {name}: {raw!r}") from exc
+    if not math.isfinite(val):
+        raise ValueError(f"{name} must be finite")
+    return val
+
+
+def _validate_tape_name(tape_name: str | None) -> str | None:
+    if tape_name is None or tape_name == "":
+        return None
+    clean = str(tape_name).strip()
+    if not clean or "/" in clean or "\\" in clean or ".." in clean:
+        raise ValueError(f"Invalid tape name: {tape_name!r}")
+    from eqpred.eval.strategy_desk import TAPE_FOR_LABEL, list_tapes
+
+    allowed = {t["name"] for t in list_tapes()} | set(TAPE_FOR_LABEL.values())
+    if clean not in allowed:
+        raise ValueError(f"Unknown tape: {tape_name!r}")
+    return clean
 
 
 class LabHandler(SimpleHTTPRequestHandler):
@@ -61,6 +122,8 @@ class LabHandler(SimpleHTTPRequestHandler):
             handler(*args)
         except (ConnectionResetError, ConnectionAbortedError, BrokenPipeError):
             return
+        except _HttpStatusError as exc:
+            self._fail(exc.status, exc.message)
         except (ValueError, KeyError) as exc:
             self._fail(400, str(exc))
         except Exception as exc:
@@ -93,14 +156,16 @@ class LabHandler(SimpleHTTPRequestHandler):
             pack = load_hunt_fresh() if fresh else load_hunt()
             return self._json(_trim_hunt(pack))
         if path == "/api/ledger":
+            limit = _parse_int_param(query.get("limit"), 150, min_val=1, max_val=1000, name="limit")
+            offset = _parse_int_param(query.get("offset"), 0, min_val=0, name="offset")
             return self._json(
                 query_ledger(
                     model=query.get("model") or None,
                     region=query.get("region") or None,
                     kind=query.get("kind") or None,
                     hit=query.get("hit") or None,
-                    limit=int(query.get("limit") or 150),
-                    offset=int(query.get("offset") or 0),
+                    limit=limit,
+                    offset=offset,
                 )
             )
         if path == "/api/day":
@@ -111,11 +176,12 @@ class LabHandler(SimpleHTTPRequestHandler):
         if path == "/api/series":
             return self._json(feature_series(start=query.get("start"), end=query.get("end")))
         if path == "/api/quakes":
+            minmag = _parse_float_param(query.get("minmag"), 6.0, name="minmag")
             return self._json(
                 map_quakes(
                     start=query.get("start"),
                     end=query.get("end"),
-                    minmag=float(query.get("minmag") or 6.0),
+                    minmag=float(minmag if minmag is not None else 6.0),
                 )
             )
         if path == "/api/globe":
@@ -132,13 +198,17 @@ class LabHandler(SimpleHTTPRequestHandler):
                     }
                 )
             try:
+                lag = _parse_int_param(query.get("lag"), 0, name="lag")
+                share = _parse_float_param(query.get("share"), 0.2, name="share")
+                mag = _parse_float_param(query.get("mag"), None, name="mag")
                 return self._json(
                     paper_trade(
                         driver,
-                        lag_days=int(query.get("lag") or 0),
+                        lag_days=lag,
                         region_id=query.get("region") or "global",
-                        share=float(query.get("share") or 0.2),
-                        magnitude_min=float(query["mag"]) if query.get("mag") else None,
+                        share=float(share if share is not None else 0.2),
+                        magnitude_min=mag,
+                        record=False,
                     )
                 )
             except (ValueError, FileNotFoundError) as exc:
@@ -174,31 +244,45 @@ class LabHandler(SimpleHTTPRequestHandler):
                     "note": "Run eqpred analog to fit the Earth-state tools.",
                 }
             )
+        if path == "/api/strategies":
+            from eqpred.eval.strategy_cards import load_strategy_cards_latest, load_strategy_cards_score
+            from eqpred.eval.strategy_desk import STRATEGY_CATALOG
+
+            return self._json(
+                {
+                    "strategies": list(STRATEGY_CATALOG),
+                    "count": len(STRATEGY_CATALOG),
+                    "latest_3d": load_strategy_cards_latest(3),
+                    "scores": load_strategy_cards_score(),
+                }
+            )
         if path == "/api/strategy":
             from eqpred.eval.strategy_desk import score_strategy
 
-            def _num(key: str) -> float | None:
-                raw = query.get(key)
-                if raw is None or raw == "":
-                    return None
-                return float(raw)
-
             try:
+                tape_name = _validate_tape_name(query.get("tape") or None)
+                shrink = _parse_float_param(query.get("shrink"), None, name="shrink")
+                odds = _parse_float_param(query.get("odds"), None, name="odds")
+                alarm_share = _parse_float_param(query.get("alarm_share"), 0.2, name="alarm_share")
+                rarity_n0 = _parse_float_param(query.get("rarity_n0"), 50.0, name="rarity_n0")
+                matched_k_f = _parse_float_param(query.get("matched_k"), None, name="matched_k")
+                lag_days_f = _parse_float_param(query.get("lag_days"), 0.0, name="lag_days")
                 return self._json(
                     score_strategy(
-                        horizon=int(query.get("horizon") or 3),
+                        horizon=_parse_int_param(query.get("horizon"), 3, min_val=1, name="horizon"),
                         region=query.get("region") or "all",
                         strategy=query.get("strategy") or "alarm_rarity",
-                        shrink=_num("shrink"),
-                        odds=_num("odds"),
-                        alarm_share=float(query.get("alarm_share") or 0.2),
-                        rarity_n0=float(query.get("rarity_n0") or 50),
-                        bins=int(query.get("bins") or 5),
-                        agree_min=int(query.get("agree_min") or 3),
-                        matched_k=None if _num("matched_k") is None else int(float(query["matched_k"])),
+                        shrink=shrink,
+                        odds=odds,
+                        alarm_share=float(alarm_share if alarm_share is not None else 0.2),
+                        rarity_n0=float(rarity_n0 if rarity_n0 is not None else 50.0),
+                        bins=_parse_int_param(query.get("bins"), 5, min_val=1, name="bins"),
+                        agree_min=_parse_int_param(query.get("agree_min"), 3, min_val=1, name="agree_min"),
+                        matched_k=None if matched_k_f is None else int(matched_k_f),
                         use_readings=query.get("use_readings") == "1",
-                        lag_days=int(float(query.get("lag_days") or 0)),
-                        tape_name=query.get("tape") or None,
+                        lag_days=int(lag_days_f or 0),
+                        tape_name=tape_name,
+                        record=False,
                     )
                 )
             except (ValueError, KeyError, OSError) as exc:
@@ -240,29 +324,63 @@ class LabHandler(SimpleHTTPRequestHandler):
     def do_POST(self) -> None:
         parsed = urlparse(self.path)
         if not self._same_origin(post=True):
-            self._drain_body()
+            self._drain_body_safe()
             self._error(403, "Changes must come from this lab's own page as JSON.")
             return
         if parsed.path == "/api/saved-strategies":
             self._guarded(self._saved_strategy_action)
             return
+        if parsed.path == "/api/strategy-cards/issue":
+            self._guarded(self._issue_strategy_cards_action)
+            return
         trainer = _TRAINERS.get(parsed.path)
         if trainer is not None:
-            self._drain_body()
-            self._guarded(lambda: self._json(trainer()))
+            self._guarded(self._run_trainer, trainer)
             return
+        self._guarded(self._not_found)
+
+    def _not_found(self) -> None:
         self._drain_body()
         self._error(404, "Unknown path.")
 
+    def _run_trainer(self, trainer) -> None:
+        self._drain_body()
+        if not _TRAINER_LOCK.acquire(blocking=False):
+            raise _HttpStatusError(409, "Training already in progress.")
+        try:
+            self._json(trainer())
+        finally:
+            _TRAINER_LOCK.release()
+
+    def _parse_content_length(self) -> int:
+        raw_len = self.headers.get("Content-Length")
+        if raw_len is None or raw_len == "":
+            return 0
+        try:
+            length = int(raw_len)
+        except ValueError as exc:
+            raise ValueError("Invalid Content-Length.") from exc
+        if length < 0:
+            raise ValueError("Negative Content-Length.")
+        if length > MAX_BODY_BYTES:
+            raise _HttpStatusError(413, "Request body exceeds 1 MiB limit.")
+        return length
+
+    def _drain_body_safe(self) -> None:
+        try:
+            self._drain_body()
+        except Exception:
+            return
+
     def _drain_body(self) -> None:
         # Windows resets the connection, and the client loses the reply, if a request body is left unread.
-        length = int(self.headers.get("Content-Length") or 0)
+        length = self._parse_content_length()
         if length > 0:
-            self.rfile.read(min(length, 1 << 20))
+            self.rfile.read(min(length, MAX_BODY_BYTES))
 
     def _read_json_body(self) -> dict:
-        length = int(self.headers.get("Content-Length") or 0)
-        raw = self.rfile.read(length) if length else b"{}"
+        length = self._parse_content_length()
+        raw = self.rfile.read(length) if length > 0 else b"{}"
         try:
             body = json.loads(raw.decode("utf-8") or "{}")
         except (UnicodeDecodeError, json.JSONDecodeError) as exc:
@@ -271,6 +389,26 @@ class LabHandler(SimpleHTTPRequestHandler):
             raise ValueError("Expected a JSON object.")
         return body
 
+    def _issue_strategy_cards_action(self) -> None:
+        from eqpred.eval.strategy_cards import issue_strategy_cards
+
+        body = self._read_json_body()
+        raw_h = body.get("horizon", 3)
+        try:
+            horizon = int(raw_h)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"Invalid horizon value: {raw_h!r}") from exc
+        if horizon not in (1, 3, 7, 30):
+            raise ValueError("Horizon must be 1, 3, 7, or 30.")
+        tape_name = _validate_tape_name(body.get("tape")) if body.get("tape") is not None else None
+        if not _TRAINER_LOCK.acquire(blocking=False):
+            raise _HttpStatusError(409, "Training or card issuance already in progress.")
+        try:
+            payload = issue_strategy_cards(horizon=horizon, tape_name=tape_name)
+            self._json(payload)
+        finally:
+            _TRAINER_LOCK.release()
+
     def _saved_strategy_action(self) -> None:
         from eqpred.eval.saved_strategies import drop_card, freeze_from_request, score_saved
 
@@ -278,14 +416,16 @@ class LabHandler(SimpleHTTPRequestHandler):
         if body.get("action") == "drop":
             drop_card(str(body.get("id") or ""))
         else:
+            if body.get("tape") is not None:
+                _validate_tape_name(str(body["tape"]))
             freeze_from_request(body)
         self._json(score_saved())
 
     def _host_allowed(self, value: str | None) -> bool:
         host, port = self.server.server_address[:2]
-        if host in ("0.0.0.0", "::", ""):
-            return True
-        allowed = {f"127.0.0.1:{port}", f"localhost:{port}", f"{host}:{port}".lower()}
+        allowed = {f"127.0.0.1:{port}", f"localhost:{port}", f"[::1]:{port}"}
+        if host not in ("0.0.0.0", "::", ""):
+            allowed.add(f"{host}:{port}".lower())
         return (value or "").strip().lower() in allowed
 
     def _same_origin(self, post: bool) -> bool:
@@ -294,6 +434,8 @@ class LabHandler(SimpleHTTPRequestHandler):
             return False
         if not post:
             return True
+        if (self.headers.get("Sec-Fetch-Site") or "").strip().lower() == "cross-site":
+            return False
         origin = self.headers.get("Origin")
         if origin and not self._host_allowed(urlparse(origin).netloc):
             return False
@@ -301,7 +443,8 @@ class LabHandler(SimpleHTTPRequestHandler):
         return content_type == "application/json"
 
     def _json(self, payload: object, status: int = 200) -> None:
-        body = json.dumps(payload, default=str).encode("utf-8")
+        clean = _sanitize_json_value(payload)
+        body = json.dumps(clean, allow_nan=False, default=str).encode("utf-8")
         packed = len(body) > 1024 and "gzip" in (self.headers.get("Accept-Encoding") or "").lower()
         if packed:
             body = gzip.compress(body, compresslevel=5)

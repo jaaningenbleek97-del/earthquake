@@ -366,6 +366,7 @@ function showTab(name, source) {
   writeHash(name);
   if (name === "strategies") {
     loadTapes();
+    loadStrategyCatalog();
     loadSavedStrategies();
     loadCatalogCard();
     loadAttempts();
@@ -589,10 +590,12 @@ function renderSavedStrategies(pack) {
     const key = card.label_version ? ` · answer key v${card.label_version}` : "";
     const shuffle = later.shuffle ? ` · shuffle ${later.shuffle.beats}/${later.shuffle.draws}` : "";
     const status = `${card.status}${card.refit_since_save ? " · refit since save" : ""}${shuffle}`;
+    const todayCol = card.chance_plain ? `${card.chance_plain} <span class="hint">vs ${card.usual_plain || "—"}</span>` : "—";
     return `<tr>
       <td>${card.saved_at}</td>
       <td>${card.place} · ${card.horizon_days}d · M≥${card.magnitude_min ?? "—"}${key}</td>
       <td>${card.rule_label}</td>
+      <td>${todayCol}</td>
       <td>${card.trials_at_save ?? "—"}</td>
       <td>${signedGain(card.develop?.information_gain)}</td>
       <td>${signedGain(later.information_gain)} <span class="hint">${band(later.gain_low, later.gain_high)}</span></td>
@@ -603,7 +606,7 @@ function renderSavedStrategies(pack) {
       <td><button type="button" class="btn ghost st-drop" data-id="${card.id}">Remove</button></td>
     </tr>`;
   }).join("");
-  table.innerHTML = `<thead><tr><th>Saved</th><th>Card</th><th>Rule</th><th>Trials</th><th>1990–2008</th><th>2009 until save</th><th>Since save</th><th>Said</th><th>It happened</th><th>Status</th><th></th></tr></thead><tbody>${body || `<tr><td colspan="11" class="empty">No saved cards yet.</td></tr>`}</tbody>`;
+  table.innerHTML = `<thead><tr><th>Saved</th><th>Card</th><th>Rule</th><th>Today</th><th>Trials</th><th>1990–2008</th><th>2009 until save</th><th>Since save</th><th>Said</th><th>It happened</th><th>Status</th><th></th></tr></thead><tbody>${body || `<tr><td colspan="12" class="empty">No saved cards yet.</td></tr>`}</tbody>`;
   table.querySelectorAll(".st-drop").forEach((btn) => {
     btn.addEventListener("click", () => loadSavedStrategies(btn.dataset.id));
   });
@@ -764,6 +767,114 @@ async function loadSeparate() {
   } catch (err) {
     separatePack = { ready: false, note: err.message };
     renderSeparate();
+  }
+}
+
+let strategyCatalogPack = null;
+
+const CATEGORY_NAMES = {
+  core: "Core Desk Rules",
+  idea_bench: "Idea-Bench Physics",
+  feature_model: "Standalone Models & Sensors",
+  recent_research: "Recent Research Signals",
+};
+
+async function loadStrategyCatalog() {
+  try {
+    strategyCatalogPack = await get("/api/strategies");
+    const select = $("st-strategy");
+    if (select && (strategyCatalogPack.strategies || []).length) {
+      const prev = select.value;
+      const groups = {};
+      (strategyCatalogPack.strategies || []).forEach((s) => {
+        const cat = s.category || "core";
+        (groups[cat] = groups[cat] || []).push(s);
+      });
+      select.innerHTML = ["core", "idea_bench", "feature_model", "recent_research"]
+        .filter((cat) => groups[cat]?.length)
+        .map((cat) => `<optgroup label="${esc(CATEGORY_NAMES[cat] || cat)} (${groups[cat].length})">${groups[cat].map((s) => `<option value="${esc(s.id)}">${esc(s.label)}</option>`).join("")}</optgroup>`)
+        .join("");
+      if (prev && select.querySelector(`option[value="${CSS.escape(prev)}"]`)) select.value = prev;
+    }
+    renderStrategyCards();
+  } catch (err) {
+    const note = $("sc-note");
+    if (note) note.textContent = `Could not load 3-day strategy deck: ${err.message}`;
+  }
+}
+
+function renderStrategyCards() {
+  const table = $("sc-out");
+  const note = $("sc-note");
+  if (!table) return;
+  const pack = strategyCatalogPack?.latest_3d;
+  if (!pack || !(pack.cards || []).length) {
+    if (note) note.textContent = "No 3-day strategy cards issued yet. Click 'Issue today’s 3-day cards' to generate all 144 strategies.";
+    table.innerHTML = `<tbody><tr><td class="empty">No 3-day cards on disk yet.</td></tr></tbody>`;
+    return;
+  }
+  const scoresByKey = new Map();
+  (strategyCatalogPack?.scores?.by_region || []).forEach((r) => {
+    scoresByKey.set(`${r.strategy}|${r.horizon_days}|${r.region}`, r);
+  });
+  const cat = $("sc-cat")?.value || "all";
+  const reg = $("sc-region")?.value || "all";
+  const sortBy = $("sc-sort")?.value || "delta";
+  const q = ($("sc-search")?.value || "").trim().toLowerCase();
+
+  const rows = (pack.cards || []).filter((c) => {
+    if (cat !== "all" && c.category !== cat) return false;
+    if (reg !== "all" && c.region !== reg) return false;
+    if (q && !`${c.strategy} ${c.label} ${c.place}`.toLowerCase().includes(q)) return false;
+    return true;
+  });
+  rows.sort((a, b) => {
+    if (sortBy === "p") return (b.p ?? 0) - (a.p ?? 0);
+    if (sortBy === "gain") return (b.rehearsal_gain ?? -9) - (a.rehearsal_gain ?? -9);
+    if (sortBy === "live") {
+      const sa = scoresByKey.get(`${a.strategy}|3|${a.region}`)?.information_gain ?? -9;
+      const sb = scoresByKey.get(`${b.strategy}|3|${b.region}`)?.information_gain ?? -9;
+      return sb - sa;
+    }
+    return Math.abs(b.delta_p ?? 0) - Math.abs(a.delta_p ?? 0);
+  });
+  if (note) {
+    note.textContent = `3-day cards for ${pack.issue_day} (${pack.n_strategies} strategies, ${rows.length} shown, answer key ${pack.tape}). Closed ledger: ${strategyCatalogPack?.scores?.n_closed ?? 0} scored, ${strategyCatalogPack?.scores?.n_waiting ?? 0} waiting.`;
+  }
+  const body = rows.map((c) => {
+    const live = scoresByKey.get(`${c.strategy}|3|${c.region}`);
+    const liveTxt = live && live.n_closed > 0 ? `${live.n_hits}/${live.n_closed} (${signedGain(live.information_gain)})` : `waiting · ${live?.n_waiting ?? 1}`;
+    const dp = c.delta_p == null ? "—" : `${c.delta_p >= 0 ? "+" : ""}${(c.delta_p * 100).toFixed(1)} pt`;
+    return `<tr>
+      <td><strong>${esc(c.label)}</strong><div class="hint">${esc(c.strategy)} · ${esc(CATEGORY_NAMES[c.category] || c.category)}</div></td>
+      <td>${esc(c.place)} · M≥${c.magnitude_min}</td>
+      <td><strong>${esc(c.chance_plain)}</strong> <span class="hint">vs ${esc(c.usual_plain)} (${dp})</span></td>
+      <td>${esc(c.mapping_mode || "—")}</td>
+      <td>${signedGain(c.rehearsal_gain)}</td>
+      <td>${liveTxt}</td>
+      <td><button type="button" class="btn ghost sc-pin" data-strategy="${esc(c.strategy)}" data-region="${esc(c.region)}">Save</button></td>
+    </tr>`;
+  }).join("");
+  table.innerHTML = `<thead><tr><th>Strategy</th><th>3-day box</th><th>Chance vs usual</th><th>Mode</th><th>2009+ gain</th><th>Live closed</th><th></th></tr></thead><tbody>${body || `<tr><td colspan="7" class="empty">No matching 3-day cards.</td></tr>`}</tbody>`;
+  table.querySelectorAll(".sc-pin").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      try {
+        renderSavedStrategies(await post("/api/saved-strategies", { horizon: 3, region: btn.dataset.region, strategy: btn.dataset.strategy, tape: pack.tape }));
+      } catch (err) {
+        if (note) note.textContent = `Could not save card: ${err.message}`;
+      }
+    });
+  });
+}
+
+async function issueAll3dCards() {
+  const note = $("sc-note");
+  if (note) note.textContent = "Issuing 3-day cards for all 144 strategies…";
+  try {
+    await post("/api/strategy-cards/issue", { horizon: 3 });
+    await loadStrategyCatalog();
+  } catch (err) {
+    if (note) note.textContent = `Issue failed: ${err.message}`;
   }
 }
 
@@ -1090,9 +1201,18 @@ function renderStatusBar(snap) {
   const scored = snap.n_scored ?? snap.n_cards ?? 0;
   const open = snap.n_open_windows ?? 0;
   const watchOk = Boolean(snap.watchdog?.ok);
-  const held = !snap.promote?.pass;
+  const scScore = snap.saved_calls_score || {};
+  const tracks = scScore.tracks || snap.saved_calls?.tracks || [];
+  const closedTracks = tracks.filter((t) => Number(t.n_closed || 0) > 0);
+  let chipCls = "hold";
+  let chipText = "Waiting for closed calls";
+  if (closedTracks.length > 0) {
+    const anyBeats = closedTracks.some((t) => t.beats_usual === true);
+    chipCls = anyBeats ? "ok" : "hold";
+    chipText = anyBeats ? "Prospective track beating usual rate" : "Usual rate still leads prospective calls";
+  }
   el.innerHTML = `
-    <span class="chip ${held ? "hold" : "ok"}"><strong>${held ? "Usual rate still wins" : "Model beat the usual rate"}</strong></span>
+    <span class="chip ${chipCls}"><strong>${chipText}</strong></span>
     <span class="chip ${watchOk ? "ok" : "warn"}"><strong>${watchOk ? "Feeds are fresh" : "Feeds too old to publish"}</strong></span>
     <span class="chip"><strong>${scored}</strong> finished windows · ${open} waiting</span>
   `;
@@ -1265,6 +1385,14 @@ function typicalCompare(view) {
   </div>`;
 }
 
+function cardProvenanceTag(card) {
+  const day = esc((card.issue_day || card.issued_at || "").slice(0, 10));
+  const track = card.track === "working_30d" ? "Working 30d" : card.track === "frozen_published" ? "Frozen exam" : "";
+  const stale = card.is_stale ? " · stale" : "";
+  const bits = [track, day ? `issued ${day}` : ""].filter(Boolean).join(" · ");
+  return bits ? `<p class="etas"><span class="pill ${card.is_stale ? "warn" : ""}">${bits}${stale}</span></p>` : "";
+}
+
 function callCardHtml(card, { boxId, title, place, extra } = {}) {
   if (!card) return "";
   const anti = String(card.model_id || "").startsWith("anti.");
@@ -1274,6 +1402,7 @@ function callCardHtml(card, { boxId, title, place, extra } = {}) {
   return `<article class="call-card${boxId === "global" ? " global" : ""}" data-box="${boxId || ""}" data-day="${(card.issued_at || "").slice(0, 10)}">
     <p class="where">${title || card.label || "Call"}</p>
     <h3>${place || card.place_plain || ""}</h3>
+    ${cardProvenanceTag(card)}
             <div class="chance">${anti ? (card.chance_plain || chance(card.value)) : heroChance(card)}<small>${anti ? "chance it stays quiet" : chanceKind(view)}</small></div>
     <p class="sentence">${anti ? (card.sentence || "") : (view.sentence || card.sentence || "")}</p>
     ${!anti && view.traffic ? `<p class="etas">${view.traffic}</p>` : ""}
@@ -1691,7 +1820,7 @@ function renderOverview(snap) {
     ["Finished windows", String(snap.n_scored ?? snap.n_cards ?? "—")],
     ["Still waiting", String(snap.n_open_windows ?? "0")],
     ["Model / aftershock error", freshVs],
-    ["Published chance", snap.promote?.pass ? "beat the usual rate, still official" : "unchanged"],
+    ["Research brain gate", snap.promote?.pass ? "passed" : "not passed"],
     ["This morning", snap.watchdog?.ok ? "feeds are fresh" : "too stale to publish"],
     ["Model version", snap.registry?.id ? String(snap.registry.id).slice(0, 17) : "unpinned"],
   ];
@@ -1871,7 +2000,7 @@ function freshAttemptCardsHtml(pack) {
     const kind = chanceKind({ ...w, held_to_climatology: w.held_to_climatology });
     const why = (w.why || []).slice(0, 6).join(", ");
     return `<article class="call-card${w.region === "global" ? " global" : ""}">
-      <p class="where">${last ? "Last 7 days of sensors" : "Published chance"} · ${w.label} M≥${w.magnitude_min}</p>
+      <p class="where">${last ? "Last 7 days of sensors" : "Published chance"} · ${w.label} M≥${w.magnitude_min}${w.issue_day ? ` · ${esc(String(w.issue_day).slice(0, 10))}` : ""}</p>
       <div class="chance">${issued || "—"}<small>${kind}</small></div>
       <p class="sentence">${w.sentence || ""}</p>
       <p class="etas">Usual rate: ${w.climatology_chance_plain || "—"}</p>
@@ -1911,7 +2040,7 @@ function shortHorizonCardsHtml(pack) {
     const week = rows.filter((w) => Number(w.horizon_days) === horizon);
     if (!week.length) return "";
     const cards = week.map((w) => `<article class="call-card${w.region === "global" ? " global" : ""}">
-      <p class="where">Next ${horizon} days · ${w.label} M≥${w.magnitude_min}</p>
+      <p class="where">Next ${horizon} days · ${w.label} M≥${w.magnitude_min}${w.issue_day ? ` · ${esc(String(w.issue_day).slice(0, 10))}` : ""}</p>
       <div class="chance">${w.chance_plain || "—"}<small>${horizon === 3 ? (rateTimes(w) || "every reading can move this") : "beside the 30-day card"}</small></div>
       <p class="etas">Usual rate: ${w.climatology_chance_plain || "—"}</p>
       ${horizon === 3 && w.base_chance_plain ? `<p class="etas">Shared model: ${w.base_chance_plain}. Readings then add on top.</p>` : ""}
@@ -2353,7 +2482,7 @@ async function loadLedger() {
         <td><button type="button" class="btn ghost day-link" data-day="${issued}">${issued}</button></td>
         <td>${r.label || r.model_id}</td>
         <td>${r.place_short || placeShort(r.region_name)} M≥${r.magnitude_min}</td>
-        <td><span class="pill ${r.kind}">${anti ? "stays quiet" : "chance"}</span> ${r.chance_plain || chance(r.value)}</td>
+        <td><span class="pill ${r.kind}">${r.kind === "alarm" ? "alarm" : (anti ? "stays quiet" : "chance")}</span> ${r.chance_plain || chance(r.value)}</td>
         <td>${r.etas_chance_plain || (r.competitor_etas_p == null ? "—" : chance(r.competitor_etas_p))}</td>
         <td><span class="pill ${cls}">${outcome}</span>${events}${nearHint(r)}</td>
         <td>${drivers}</td>
@@ -2565,55 +2694,75 @@ async function loadSeries() {
     pointRadius: 0,
     borderWidth: 1.2,
   }]);
-  if ($("c-tec") && days.some((d) => d.tec_tecu != null || d.tec_nz_tecu != null)) {
-    lineChart("c-tec", labels, [{
-      label: "Earth-wide",
-      data: days.map((d) => d.tec_tecu),
-      borderColor: "#e8edf4",
-      pointRadius: 0,
-      borderWidth: 1.2,
-    }, {
-      label: "New Zealand",
-      data: days.map((d) => d.tec_nz_tecu),
-      borderColor: "#3d9a7a",
-      pointRadius: 0,
-      borderWidth: 1.2,
-    }]);
+  function clearChart(id) {
+    const c = $(id);
+    if (!c) return;
+    if (state.charts[id]) {
+      state.charts[id].destroy();
+      delete state.charts[id];
+    }
+    const ctx = c.getContext?.("2d");
+    if (ctx) {
+      ctx.clearRect(0, 0, c.width, c.height);
+    }
   }
-  if ($("c-tec-boxes") && days.some((d) => d.tec_hikurangi_tecu != null || d.tec_japan_tecu != null)) {
-    lineChart("c-tec-boxes", labels, [{
-      label: "Hikurangi",
-      data: days.map((d) => d.tec_hikurangi_tecu),
-      borderColor: "#e8a04a",
-      pointRadius: 0,
-      borderWidth: 1.2,
-    }, {
-      label: "Alpine Fault",
-      data: days.map((d) => d.tec_alpine_tecu),
-      borderColor: "#3d9a7a",
-      pointRadius: 0,
-      borderWidth: 1.2,
-    }, {
-      label: "Kermadec",
-      data: days.map((d) => d.tec_kermadec_tecu),
-      borderColor: "#d15b4a",
-      pointRadius: 0,
-      borderWidth: 1.2,
-    }, {
-      label: "Japan (practice)",
-      data: days.map((d) => d.tec_japan_tecu),
-      borderColor: "#5b8def",
-      pointRadius: 0,
-      borderWidth: 1.2,
-    }, {
-      label: "Chile (practice)",
-      data: days.map((d) => d.tec_chile_tecu),
-      borderColor: "#c49ad4",
-      pointRadius: 0,
-      borderWidth: 1.2,
-    }]);
+  if ($("c-tec")) {
+    if (days.some((d) => d.tec_tecu != null || d.tec_nz_tecu != null)) {
+      lineChart("c-tec", labels, [{
+        label: "Earth-wide",
+        data: days.map((d) => d.tec_tecu),
+        borderColor: "#e8edf4",
+        pointRadius: 0,
+        borderWidth: 1.2,
+      }, {
+        label: "New Zealand",
+        data: days.map((d) => d.tec_nz_tecu),
+        borderColor: "#3d9a7a",
+        pointRadius: 0,
+        borderWidth: 1.2,
+      }]);
+    } else {
+      clearChart("c-tec");
+    }
   }
-  if (days.some((d) => d.coulomb_hikurangi != null || d.coulomb_alpine != null)) {
+  if ($("c-tec-boxes")) {
+    if (days.some((d) => d.tec_hikurangi_tecu != null || d.tec_alpine_tecu != null || d.tec_kermadec_tecu != null || d.tec_japan_tecu != null || d.tec_chile_tecu != null)) {
+      lineChart("c-tec-boxes", labels, [{
+        label: "Hikurangi",
+        data: days.map((d) => d.tec_hikurangi_tecu),
+        borderColor: "#e8a04a",
+        pointRadius: 0,
+        borderWidth: 1.2,
+      }, {
+        label: "Alpine Fault",
+        data: days.map((d) => d.tec_alpine_tecu),
+        borderColor: "#3d9a7a",
+        pointRadius: 0,
+        borderWidth: 1.2,
+      }, {
+        label: "Kermadec",
+        data: days.map((d) => d.tec_kermadec_tecu),
+        borderColor: "#d15b4a",
+        pointRadius: 0,
+        borderWidth: 1.2,
+      }, {
+        label: "Japan (practice)",
+        data: days.map((d) => d.tec_japan_tecu),
+        borderColor: "#5b8def",
+        pointRadius: 0,
+        borderWidth: 1.2,
+      }, {
+        label: "Chile (practice)",
+        data: days.map((d) => d.tec_chile_tecu),
+        borderColor: "#c49ad4",
+        pointRadius: 0,
+        borderWidth: 1.2,
+      }]);
+    } else {
+      clearChart("c-tec-boxes");
+    }
+  }
+  if (days.some((d) => d.coulomb_hikurangi != null || d.coulomb_alpine != null || d.coulomb_kermadec != null)) {
     lineChart("c-coulomb", labels, [{
       label: "Hikurangi",
       data: days.map((d) => d.coulomb_hikurangi),
@@ -2633,8 +2782,10 @@ async function loadSeries() {
       pointRadius: 0,
       borderWidth: 1.2,
     }]);
+  } else {
+    clearChart("c-coulomb");
   }
-  if (days.some((d) => d.cusp_align_hikurangi != null || d.cusp_align_kermadec != null)) {
+  if (days.some((d) => d.cusp_align_hikurangi != null || d.cusp_align_alpine != null || d.cusp_align_kermadec != null)) {
     lineChart("c-cusp", labels, [{
       label: "Hikurangi",
       data: days.map((d) => d.cusp_align_hikurangi),
@@ -2654,8 +2805,10 @@ async function loadSeries() {
       pointRadius: 0,
       borderWidth: 1.2,
     }]);
+  } else {
+    clearChart("c-cusp");
   }
-  if (days.some((d) => d.mig_along_hikurangi != null || d.mig_along_kermadec != null)) {
+  if (days.some((d) => d.mig_along_hikurangi != null || d.mig_along_alpine != null || d.mig_along_kermadec != null)) {
     lineChart("c-mig-along", labels, [{
       label: "Hikurangi",
       data: days.map((d) => d.mig_along_hikurangi),
@@ -2694,6 +2847,9 @@ async function loadSeries() {
       pointRadius: 0,
       borderWidth: 1.2,
     }]);
+  } else {
+    clearChart("c-mig-along");
+    clearChart("c-mig-updip");
   }
 }
 
@@ -2797,6 +2953,7 @@ function renderSources() {
           </div>
           <p class="how-source-provider">${esc(s.provider)}</p>
           <p class="how-source-what">${esc(s.what)}</p>
+          ${s.last_observed_at || s.as_of ? `<p class="hint">Last observed: ${esc(String(s.last_observed_at || "—").slice(0, 10))}${s.as_of ? ` · checked ${esc(String(s.as_of).slice(0, 10))}` : ""}</p>` : ""}
         </li>`)
       .join("");
     sections.push(`
@@ -2850,6 +3007,9 @@ function wireUi() {
   $("st-strategy")?.addEventListener("change", applyStrategyPreset);
   $("st-go")?.addEventListener("click", runStrategy);
   $("st-save")?.addEventListener("click", saveStrategy);
+  ["sc-cat", "sc-region", "sc-sort"].forEach((id) => $(id)?.addEventListener("change", renderStrategyCards));
+  $("sc-search")?.addEventListener("input", renderStrategyCards);
+  $("sc-issue")?.addEventListener("click", issueAll3dCards);
   ["sep-key", "sep-horizon", "sep-place", "sep-ties"].forEach((id) => {
     $(id)?.addEventListener("change", renderSeparate);
   });

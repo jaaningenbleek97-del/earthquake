@@ -72,10 +72,18 @@ def test_stamp_and_batch_sidecar(tmp_path):
         )
     ]
     batch.write_text(json.dumps(cards), encoding="utf-8")
+    from eqpred.models.registry import write_batch_meta
+
     written = pin_unpinned_batches(tmp_path, entry)
     assert written
     meta = json.loads((dest / "batch-holdout.meta.json").read_text(encoding="utf-8"))
-    assert meta["registry_id"] == entry["id"]
+    assert meta["status"] == "legacy_unpinned"
+    assert meta["registry_id"] is None
+    fresh_batch = dest / "batch-live.json"
+    fresh_batch.write_text(json.dumps(cards), encoding="utf-8")
+    fresh_meta_path = write_batch_meta(fresh_batch, entry, len(cards))
+    fresh_meta = json.loads(fresh_meta_path.read_text(encoding="utf-8"))
+    assert fresh_meta["registry_id"] == entry["id"]
     stamped = stamp_cards(cards, entry)
     assert stamped[0]["registry_id"] == entry["id"]
     assert stamped[0]["code_hash"] == entry["code_hash"]

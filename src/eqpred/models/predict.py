@@ -14,10 +14,13 @@ from eqpred.models.etas import EtasParams, daily_background_and_cluster, params_
 from eqpred.models.calibrate import issued_scale
 from eqpred.models.attribution import alarm_attrs, fresh_attrs
 from eqpred.models.budget import AlertBudget, load_budget
-from eqpred.models.registry import ensure_registered, stamp_cards, write_batch_meta
+from eqpred.models.registry import ensure_registered, stamp_cards
+from eqpred.models.registry import write_batch_meta  # noqa: F401 - importable: older callers and tests patch this name; sidecars now publish atomically
+
 from eqpred.models.gr import rate_to_p
 from eqpred.models.modulator import Modulator, modulator_from_dict
 from eqpred.paths import feature_dir, model_dir, prediction_batches, prediction_dir
+from eqpred.safe_io import file_lock, publish_batch
 from eqpred.eval.honest import classify_card_kind
 from eqpred.records import prediction
 from eqpred.regions import REGIONS, in_bbox, is_issued_box, region_centroid_lon
@@ -157,28 +160,32 @@ def load_batch_cards(dest: Path) -> list[dict]:
     return rows
 
 
-def _issued_day(card: dict) -> pd.Timestamp:
-    return utc_ts(card["issued_at"]).tz_convert("UTC").normalize()
+def _issued_day(card: dict) -> pd.Timestamp | None:
+    issued = card.get("issued_at")
+    if not issued:
+        return None
+    return utc_ts(issued).tz_convert("UTC").normalize()
 
 
-def replace_window_batches(dest: Path, issue_days: set[pd.Timestamp]) -> int:
-    """Drop cards on the mornings we are about to rewrite. Keep the rest."""
-    dest.mkdir(parents=True, exist_ok=True)
-    removed = 0
+def issue_days_on_disk(dest: Path) -> set[pd.Timestamp]:
+    """Issue mornings that already have cards on disk.
+
+    Batches are evidence: the issuer skips a morning that is already covered
+    instead of rewriting or deleting it. A damaged or unexpected file raises,
+    because silently ignoring it would let the same morning be issued twice.
+    """
+    days: set[pd.Timestamp] = set()
+    if not dest.exists():
+        return days
     for path in prediction_batches(dest=dest):
         payload = json.loads(path.read_text(encoding="utf-8"))
-        cards = payload if isinstance(payload, list) else []
-        kept = []
-        for card in cards:
-            if _issued_day(card) in issue_days:
-                removed += 1
-            else:
-                kept.append(card)
-        if kept:
-            path.write_text(json.dumps(kept, indent=2), encoding="utf-8")
-        else:
-            path.unlink()
-    return removed
+        if not isinstance(payload, list):
+            raise ValueError(f"{path.name} is not a card list; refusing to guess its issue days")
+        for card in payload:
+            day = _issued_day(card) if isinstance(card, dict) else None
+            if day is not None:
+                days.add(day)
+    return days
 
 
 def begin_issue(
@@ -187,10 +194,12 @@ def begin_issue(
     root: Path | None,
     dest: Path,
 ) -> pd.Series:
-    """Gate on source freshness, then replace only the requested issue mornings.
+    """Gate on source freshness, then keep only issue mornings with no cards yet.
 
-    Stale or empty windows raise before any batch file is rewritten. Cards
-    outside the window stay on disk so a 2026 catch-up cannot wipe the holdout.
+    Stale or empty windows raise before any batch file is touched. Mornings that
+    already have a batch on disk are never rewritten, re-graded or replaced: the
+    returned window excludes them (it can be all-False when everything is
+    already issued), so a catch-up run can only append new evidence.
     """
     if not bool(window.any()):
         raise RuntimeError("no feature days in the predict window; existing cards left on disk")
@@ -207,10 +216,12 @@ def begin_issue(
     if not bool(gated.any()):
         raise RuntimeError("no fresh issue mornings in the predict window; existing cards left on disk")
     dest.mkdir(parents=True, exist_ok=True)
-    dropped = replace_window_batches(dest, kept_days)
-    if dropped:
-        print(f"replaced {dropped} existing card(s) in the issue window")
-    return gated
+    covered = issue_days_on_disk(dest)
+    already = kept_days & covered
+    if already:
+        print(f"kept {len(already)} issue morning(s) already on disk; batches are append-only")
+    fresh = kept_days - covered
+    return gated & issue_days.isin(fresh)
 
 
 def _lookup_daily_p(series: pd.Series, issued) -> float | None:
@@ -244,13 +255,17 @@ def issue_predictions(
         (features["issue_time"] >= utc_ts(start))
         & (features["issue_time"] < utc_ts(end))
     )
-    if skip_existing and prior:
-        existing_days = {_issued_day(card) for card in prior if card.get("issued_at")}
-        issue_days = parse_utc(features["issue_time"]).dt.tz_convert("UTC").dt.normalize()
-        if bool(window.any()) and not bool((window & ~issue_days.isin(existing_days)).any()):
-            print("all requested issue mornings already have cards on disk")
-            return []
-        window = window & ~issue_days.isin(existing_days)
+    # Skipping already-issued mornings is unconditional: a batch on disk is
+    # frozen evidence and re-running the same window must not replace it.
+    if bool(window.any()):
+        covered = issue_days_on_disk(dest)
+        if covered:
+            issue_days = parse_utc(features["issue_time"]).dt.tz_convert("UTC").dt.normalize()
+            window = window & ~issue_days.isin(covered)
+            if not bool(window.any()):
+                print("all requested issue mornings already have cards on disk; nothing to publish")
+                return []
+    _ = skip_existing  # kept for CLI compatibility; skipping is now the default
 
     quakes = load_comcat(root)
     registry = ensure_registered(root)
@@ -340,12 +355,42 @@ def issue_predictions(
                     )
                 )
 
+    if not cards:
+        print("no cards produced for the fresh window; nothing published")
+        return []
     stamp_cards(cards, registry)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-    out = dest / f"batch-{stamp}.json"
-    if out.exists():
-        out = dest / f"batch-{stamp}-{uuid4().hex[:6]}.json"
-    out.write_text(json.dumps(cards, indent=2), encoding="utf-8")
-    write_batch_meta(out, registry, n_cards=len(cards))
+    dest.mkdir(parents=True, exist_ok=True)
+    # One publisher at a time, and re-check coverage inside the lock: two runs
+    # that both planned the same morning must not append it twice.
+    with file_lock(dest / "publish"):
+        covered = issue_days_on_disk(dest)
+        fresh = [card for card in cards if _issued_day(card) not in covered]
+        dropped = len(cards) - len(fresh)
+        if dropped:
+            print(f"skipped {dropped} card(s) for issue mornings already on disk")
+        if not fresh:
+            return []
+        published = publish_batch(
+            dest,
+            fresh,
+            stem=f"batch-{stamp}",
+            key_fields=("prediction_id",),
+        )
+        if not published.get("path"):
+            print("every card in this batch is already on disk; nothing published")
+            return []
+        out = Path(published["path"])
+        # Same schema as eqpred.models.registry.write_batch_meta, published
+        # through safe_io so a crash cannot leave a half-written pin.
+        meta = {
+            "registry_id": registry["id"],
+            "code_hash": registry["code_hash"],
+            "brain_hash": registry["brain_hash"],
+            "feature_recipe": registry.get("feature_recipe"),
+            "n_cards": len(fresh),
+            "pinned_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+        }
+        publish_batch(dest, meta, stem=f"{out.stem}.meta")
     print(f"registry {registry['id']}")
-    return cards
+    return fresh

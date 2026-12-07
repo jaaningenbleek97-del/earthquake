@@ -72,3 +72,27 @@ build. **Idea #1's core deliverable is complete**: the battery has detection pow
 (~0.5–3 σ, zero false positives), so the driver refutations are informative down to
 that floor, with the caveat that brief transients are under-scored by AUROC.
 
+---
+
+## Correction (2026-12-02) — alignment and floors superseded by v2
+
+The floors above were measured with bumps aligned to **ends of 30-day label runs**,
+which are not mainshock times. `scripts/research/detection_power_v2.py`
+(`docs/detection-power-oracle-v2.md`) rebuilds the events from actual
+`decluster_causal_v2` `observed_at` timestamps (labels reproduce exactly on closed
+days) and injects strictly pre-event. It found:
+
+- global used **194 run-ends for 491 develop-era events (39.5 % coverage)**; 253
+  events (51.5 %) sat >7 d from their nearest run-end, mean offset +9.9 d, max
+  +116 d (positive = bump injected after the event);
+- at W = 7 d the ±4σ support is 23.8 d wide, so the v1 **L = 3 and L = 7** configs
+  had 8.9 d (37 %) and 4.9 d (21 %) of support on or after the event day; only
+  L = 14 d was pre-event-clean;
+- corrected pre-event floors (L = 14, W = 7): **0.5σ in 7/8 region×carrier cells,
+  1.0σ for global/white noise**, with clean, random-time and +365 d shifted
+  controls refuted everywhere and a v1-only aftershock decoy correctly not
+  credited to v2.
+
+The v1 numbers above are retained as the pre-correction record; they are not the
+current floor.
+

@@ -18,7 +18,7 @@ from scipy.signal import butter, filtfilt
 from eqpred.ingest.http import fetch_bytes
 from eqpred.paths import data_dir
 from eqpred.records import iso
-from eqpred.stamp import utc_ts
+from eqpred.stamp import merge_daily, utc_ts
 
 SOURCE = "geonet.dvv"
 LICENSE = "https://www.geonet.org.nz/data/tools/FDSN"
@@ -107,12 +107,12 @@ def autocorr(x: np.ndarray, fs: float, tmax: float = TMAX + 5.0) -> np.ndarray:
 
 
 def traces_to_dvv(windows: list[tuple[datetime, float, np.ndarray]]) -> pd.DataFrame:
-    """Stack a reference from the first nights, then stretch each night."""
+    """Stretch each night against a strictly causal trailing reference stack."""
     if len(windows) < 3:
         return pd.DataFrame()
     autocorrs: list[np.ndarray] = []
     rows: list[dict[str, object]] = []
-    for when, fs, trace in windows:
+    for when, fs, trace in sorted(windows, key=lambda item: item[0]):
         if trace is None or len(trace) < 16 or not np.isfinite(fs):
             continue
         ac = autocorr(bandpass(trace, fs), fs)
@@ -120,18 +120,22 @@ def traces_to_dvv(windows: list[tuple[datetime, float, np.ndarray]]) -> pd.DataF
         rows.append({"when": when, "fs": fs, "ac": ac})
     if len(autocorrs) < 3:
         return pd.DataFrame()
-    ref_n = min(REF_DAYS, max(3, len(autocorrs) // 3))
     width = min(len(a) for a in autocorrs)
-    stack = np.median(np.stack([a[:width] for a in autocorrs[:ref_n]]), axis=0)
     out: list[dict[str, object]] = []
     fs0 = float(rows[0]["fs"])
-    for rec in rows:
-        dvv, cc = stretch_dvv(np.asarray(rec["ac"])[:width], stack, fs0)
+    for idx, rec in enumerate(rows):
         observed = rec["when"]
         if not isinstance(observed, datetime):
             observed = utc_ts(observed)
         if observed.tzinfo is None:
             observed = observed.replace(tzinfo=timezone.utc)
+        if idx < 3:
+            dvv = float("nan")
+            cc = float("nan")
+        else:
+            lo = max(0, idx - REF_DAYS)
+            stack = np.median(np.stack([a[:width] for a in autocorrs[lo:idx]]), axis=0)
+            dvv, cc = stretch_dvv(np.asarray(rec["ac"])[:width], stack, fs0)
         out.append(
             {
                 "observed_at": iso(observed.replace(hour=0, minute=0, second=0, microsecond=0)),
@@ -379,7 +383,7 @@ def pull_dvv(
         stacked = pd.concat(parts, ignore_index=True)
         mean = (
             stacked.groupby("observed_at", as_index=False)
-            .agg(dvv=( "dvv", "median"), dvv_cc=("dvv_cc", "median"), available_at=("available_at", "min"))
+            .agg(dvv=("dvv", "median"), dvv_cc=("dvv_cc", "median"), available_at=("available_at", "max"))
         )
         mean[f"dvv_{box}"] = mean["dvv"]
         frames.append(mean[["observed_at", "available_at", f"dvv_{box}"]])
@@ -387,7 +391,10 @@ def pull_dvv(
         return pd.DataFrame()
     out = frames[0]
     for extra in frames[1:]:
-        out = out.merge(extra, on=["observed_at", "available_at"], how="outer")
+        extra_cols = [c for c in extra.columns if c not in {"observed_at", "available_at"}]
+        out = merge_daily(out, extra, extra_cols)
+    out["observed_at"] = pd.to_datetime(out["observed_at"], utc=True).dt.strftime("%Y-%m-%dT00:00:00Z")
+    out["available_at"] = pd.to_datetime(out["available_at"], utc=True).map(lambda ts: iso(ts.to_pydatetime()))
     value_cols = [c for c in out.columns if c.startswith("dvv_")]
     if value_cols:
         out["dvv_nz"] = out[value_cols].median(axis=1)

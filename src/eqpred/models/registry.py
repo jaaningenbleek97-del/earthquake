@@ -13,7 +13,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from eqpred.paths import feature_dir, model_dir, prediction_batches, repo_root
+from eqpred.paths import data_dir, feature_dir, model_dir, prediction_batches, repo_root
 from eqpred.records import iso
 
 MODEL_FILES = (
@@ -54,13 +54,36 @@ CODE_RELATIVE = (
     "models/modulator.py",
     "models/attribution.py",
     "eval/mainshock.py",
+    "eval/mainshock_v2.py",
+    "eval/vote_freeze.py",
+    "eval/frozen.py",
+    "eval/catalog_card.py",
     "eval/honest.py",
     "eval/decluster.py",
     "eval/csep.py",
     "features/fresh.py",
+    "features/crust_physics.py",
+    "features/deep_counts.py",
+    "features/gnss_slip.py",
+    "features/gnss_strain.py",
+    "features/bvalue.py",
+    "features/graph.py",
+    "features/repeaters.py",
+    "features/sequence.py",
+    "features/quiet_residual.py",
+    "ingest/run.py",
+    "ingest/watchdog.py",
+    "stamp.py",
     "catalog.py",
     "regions.py",
     "records.py",
+)
+
+ACTIVE_EVAL_FILES = (
+    "eval/mainshock.json",
+    "eval/mainshock_v2.json",
+    "eval/frozen/recipe.json",
+    "eval/frozen/votes.json",
 )
 
 
@@ -91,21 +114,29 @@ def _digest(parts: list[bytes]) -> str:
 
 def read_brain(root: Path | None = None) -> dict[str, Any]:
     folder = model_dir(root)
+    droot = data_dir(root)
     out: dict[str, Any] = {}
     for name in MODEL_FILES:
         path = folder / name
         if path.exists():
             out[name] = json.loads(path.read_text(encoding="utf-8"))
+    for rel in ACTIVE_EVAL_FILES:
+        path = droot / rel
+        if path.exists():
+            out[rel] = json.loads(path.read_text(encoding="utf-8"))
+    frozen_dir = droot / "eval" / "frozen"
+    if frozen_dir.exists():
+        for jpath in sorted(frozen_dir.glob("*.joblib")):
+            out[f"eval/frozen/{jpath.name}"] = {"sha256": hashlib.sha256(jpath.read_bytes()).hexdigest()}
     return out
 
 
 def brain_hash(brain: dict[str, Any] | None = None, root: Path | None = None) -> str:
     payload = brain if brain is not None else read_brain(root)
     parts: list[bytes] = []
-    for name in MODEL_FILES:
-        if name in payload:
-            parts.append(name.encode("utf-8"))
-            parts.append(_canonical(payload[name]))
+    for name in sorted(payload):
+        parts.append(name.encode("utf-8"))
+        parts.append(_canonical(payload[name]))
     return _digest(parts) if parts else ""
 
 
@@ -125,10 +156,15 @@ def feature_recipe(root: Path | None = None) -> dict[str, Any]:
     path = feature_dir(root) / "global_daily.parquet"
     columns: list[str] = []
     if path.exists():
-        import pandas as pd
+        try:
+            import pyarrow.parquet as pq
 
-        frame = pd.read_parquet(path)
-        columns = [str(col) for col in frame.columns if col != "issue_time"]
+            columns = [str(col) for col in pq.read_schema(path).names if col != "issue_time"]
+        except Exception:
+            import pandas as pd
+
+            frame = pd.read_parquet(path)
+            columns = [str(col) for col in frame.columns if col != "issue_time"]
     train_end = None
     cal = model_dir(root) / "calibration.json"
     if cal.exists():
@@ -183,7 +219,9 @@ def _write_snapshot(entry_id: str, brain: dict[str, Any], root: Path | None = No
     dest = registry_dir(root) / entry_id
     dest.mkdir(parents=True, exist_ok=True)
     for name, payload in brain.items():
-        (dest / name).write_text(json.dumps(payload, indent=2), encoding="utf-8")
+        target = dest / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(json.dumps(payload, indent=2), encoding="utf-8")
     return dest
 
 
@@ -210,7 +248,7 @@ def register_current(root: Path | None = None) -> dict[str, Any]:
         "code_hash": code,
         "brain_hash": brain_hash(brain),
         "feature_recipe": recipe,
-        "files": [name for name in MODEL_FILES if name in brain],
+        "files": sorted(brain.keys()),
         "model_ids": [
             "fresh.mainshock.v1",
             "alarm.spf.v2",
@@ -253,15 +291,21 @@ def write_batch_meta(batch_path: Path, entry: dict[str, Any], n_cards: int) -> P
 
 
 def pin_unpinned_batches(root: Path | None = None, entry: dict[str, Any] | None = None) -> list[str]:
-    """Attach a sidecar to existing batches that have no pin yet."""
-    pin = entry or ensure_registered(root)
+    """Record a legacy_unpinned marker for old batches instead of back-dating current hashes."""
+    _ = entry
     written: list[str] = []
     for path in prediction_batches(root):
         meta = path.with_name(path.stem + ".meta.json")
         if meta.exists():
             continue
         cards = json.loads(path.read_text(encoding="utf-8"))
-        write_batch_meta(path, pin, n_cards=len(cards) if isinstance(cards, list) else 0)
+        marker = {
+            "status": "legacy_unpinned",
+            "registry_id": None,
+            "n_cards": len(cards) if isinstance(cards, list) else 0,
+            "noted_at": iso(datetime.now(timezone.utc)),
+        }
+        meta.write_text(json.dumps(marker, indent=2), encoding="utf-8")
         written.append(str(meta))
     return written
 

@@ -195,3 +195,47 @@ def test_live_score_ignores_a_card_written_after_its_window(tmp_path):
     assert score["3"]["n_prospective"] == 0
     assert "next new morning" in score["3"]["plain"]
     assert score["30"]["n_prospective"] == 0
+
+
+def test_open_3d_does_not_block_sealing_locked_3d_exam(tmp_path):
+    from eqpred.eval.vote_freeze import install_votes, save_model_calls, seal_new_mornings
+
+    install_votes(_fit(0.05, 0.2), tmp_path)
+    days = pd.date_range("2025-01-01", periods=10, freq="D", tz="UTC")
+    design = (np.zeros((len(days), 1), dtype=float), ["solar_x"])
+    catalog = pd.DataFrame(
+        {
+            "observed_at": [pd.Timestamp("2024-01-01", tz="UTC")],
+            "available_at": [pd.Timestamp("2024-01-01", tz="UTC")],
+            "magnitude": [5.0],
+            "latitude": [0.0],
+            "longitude": [0.0],
+            "lat": [0.0],
+            "lon": [0.0],
+        }
+    )
+
+    for day in ("2025-01-09", "2025-01-10"):
+        sub_days = days[days <= pd.Timestamp(day, tz="UTC")]
+        sub_design = (design[0][: len(sub_days)], design[1])
+        report = {
+            "short_horizons": [
+                {
+                    "region": "global",
+                    "label": "Earth-wide",
+                    "magnitude_min": 7.0,
+                    "horizon_days": 3,
+                    "issue_day": day,
+                    "p": 0.15,
+                    "climatology_p": 0.10,
+                }
+            ]
+        }
+        save_model_calls(report, root=tmp_path)
+        seal_new_mornings(design=sub_design, catalog=catalog, days=sub_days, root=tmp_path)
+
+    entries = read_ledger(tmp_path)["entries"]
+    open_rows = [e for e in entries if int(e["horizon_days"]) == 3 and e.get("model_id") == "open.3d"]
+    locked_rows = [e for e in entries if int(e["horizon_days"]) == 3 and not e.get("model_id")]
+    assert sorted({e["issue_day"] for e in open_rows}) == ["2025-01-09", "2025-01-10"]
+    assert sorted({e["issue_day"] for e in locked_rows}) == ["2025-01-09", "2025-01-10"]

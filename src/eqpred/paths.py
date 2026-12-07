@@ -11,7 +11,7 @@ def repo_root() -> Path:
 
 def data_dir(root: Path | None = None) -> Path:
     base = root or repo_root()
-    path = base / "data"
+    path = base if base.name == "data" else base / "data"
     path.mkdir(parents=True, exist_ok=True)
     return path
 

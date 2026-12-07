@@ -91,7 +91,9 @@ def test_issued_train_mask_starts_in_2016():
     frame = pd.DataFrame({"day": days, "ok": mask})
     assert not bool(frame.loc[frame["day"] == "1995-06-01", "ok"].iloc[0])
     assert bool(frame.loc[frame["day"] == "2016-01-01", "ok"].iloc[0])
-    assert bool(frame.loc[frame["day"] == "2018-12-30", "ok"].iloc[0])
+    assert bool(frame.loc[frame["day"] == "2018-12-01", "ok"].iloc[0])
+    assert not bool(frame.loc[frame["day"] == "2018-12-02", "ok"].iloc[0])
+    assert not bool(frame.loc[frame["day"] == "2018-12-30", "ok"].iloc[0])
     assert not bool(frame.loc[frame["day"] == "2018-12-31", "ok"].iloc[0])
 
 

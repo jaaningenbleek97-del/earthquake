@@ -396,7 +396,7 @@ def _off_spec_status(source: str, root: Path | None = None) -> dict[str, Any]:
     if frame is not None and not frame.empty:
         out["n_rows"] = int(len(frame))
         out["verdict"] = "complete"
-        out["status"] = "fresh"
+        out["status"] = "untracked"
         if "observed_at" in frame.columns:
             days = parse_utc(frame["observed_at"]).dt.floor("D").dropna().drop_duplicates().sort_values()
             out["n_days"] = int(len(days))
@@ -502,7 +502,7 @@ def _scoring_explainer() -> dict[str, Any]:
             "score": [
                 "Brier score — the average squared gap between the chance and what happened (0 or 1). Lower is better; reported against the usual-rate and aftershock baselines.",
                 "Information gain — the mean log-score of the card minus the mean log-score of the rolling five-year rate. Positive means the card placed higher probability on what actually happened than the usual rate did; this is the ticket for leaving climatology.",
-                "Hits — whether a first large quake actually occurred in that place, inside the window, at or above the card's magnitude. Aftershocks are stripped so they cannot be counted twice.",
+                "Hits — saved calls use causal first-shock declustering (aftershocks stripped under v1/v2); ledger tolerance grading checks in-box, in-window hits with near-miss grace bounds.",
                 "Reliability — hit rate compared with the stated chance in bins, so a card that says 40% but hits 10% of the time is seen as overconfident.",
             ],
         },

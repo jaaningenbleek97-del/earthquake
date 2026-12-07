@@ -13,6 +13,7 @@ $env:PYTHONUNBUFFERED = "1"
 $eqpred = Join-Path $repo ".venv\Scripts\eqpred.exe"
 $now = (Get-Date).ToUniversalTime()
 $start = $now.AddDays(-45).ToString("yyyy-MM-dd")
+$issueDay = $now.Date.AddDays(-1).ToString("yyyy-MM-dd")
 $end = $now.AddDays(1).ToString("yyyy-MM-dd")
 
 function Wait-NetworkReady([int]$TimeoutSeconds = 90) {
@@ -41,14 +42,20 @@ function Invoke-Step([string]$Name, [string[]]$Arguments) {
 }
 
 Wait-NetworkReady
-Invoke-Step "ingest all live feeds (45d)" @("ingest", "--wave", "daily", "--start", $start, "--end", $end) | Out-Null
-Invoke-Step "ingest full NGL GNSS network" @("ingest", "--wave", "2", "--only", "ngl.gnss", "--start", $start, "--end", $end) | Out-Null
-Invoke-Step "ingest NGL MIDAS velocities" @("ingest", "--wave", "2", "--only", "ngl.midas", "--start", $start, "--end", $end) | Out-Null
-Invoke-Step "ingest Global CMT" @("ingest", "--wave", "4", "--only", "gcmt.cmt", "--start", $start, "--end", $end) | Out-Null
-Invoke-Step "ingest GeoNet CMT" @("ingest", "--wave", "4", "--only", "geonet.cmt", "--start", $start, "--end", $end) | Out-Null
-if ((Invoke-Step "features" @("features")) -ne 0) { exit 1 }
+$ingestCodes = @(
+    (Invoke-Step "ingest all live feeds (45d)" @("ingest", "--wave", "daily", "--start", $start, "--end", $end)),
+    (Invoke-Step "ingest full NGL GNSS network" @("ingest", "--wave", "2", "--only", "ngl.gnss", "--start", $start, "--end", $end)),
+    (Invoke-Step "ingest NGL MIDAS velocities" @("ingest", "--wave", "2", "--only", "ngl.midas", "--start", $start, "--end", $end)),
+    (Invoke-Step "ingest Global CMT" @("ingest", "--wave", "4", "--only", "gcmt.cmt", "--start", $start, "--end", $end)),
+    (Invoke-Step "ingest GeoNet CMT" @("ingest", "--wave", "4", "--only", "geonet.cmt", "--start", $start, "--end", $end))
+)
+$badIngest = @($ingestCodes | Where-Object { $_ -ne 0 })
+if ($badIngest.Count -gt 0) {
+    "warning: one or more weekly ingest steps exited non-zero ($($ingestCodes -join ', '))" | Out-File -FilePath $log -Append -Encoding utf8
+}
+if ((Invoke-Step "features" @("features", "--through", $issueDay)) -ne 0) { exit 1 }
 $v1 = Invoke-Step "strategy tape, answer key version 1" @("tape", "--label", "1")
 $v2 = Invoke-Step "strategy tape, answer key version 2" @("tape", "--label", "2")
-Invoke-Step "score ledger" @("score") | Out-Null
-if ($v1 -ne 0 -or $v2 -ne 0) { exit 1 }
+$scoreRc = Invoke-Step "score ledger" @("score")
+if ($v1 -ne 0 -or $v2 -ne 0 -or $scoreRc -ne 0) { exit 1 }
 exit 0

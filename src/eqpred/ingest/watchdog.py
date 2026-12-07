@@ -87,6 +87,7 @@ class SourceSpec:
 
 SPECS: tuple[SourceSpec, ...] = (
     SourceSpec("usgs.comcat", COMCAT_LATENCY, COMCAT_SLACK, True, "score catalog + ETAS"),
+    SourceSpec("usgs.comcat.versions", COMCAT_LATENCY, COMCAT_SLACK, False, "ComCat revision history"),
     SourceSpec("nasa.omni", OMNI_LATENCY, timedelta(days=5), True, "solar-wind / Kp / IMF"),
     SourceSpec("wilcox.spf", WILCOX_LATENCY, timedelta(days=21), False, "polar field / Davidson window"),
     SourceSpec("sidc.silso", SILSO_LATENCY, timedelta(days=21), False, "sunspot cycle"),
@@ -202,9 +203,16 @@ def _inspect(
         lag_days = None
         age = None
     else:
-        age = as_of_ts - pd.Timestamp(available)
-        lag_days = max(0.0, float(age / pd.Timedelta(days=1)))
-        status = "fresh" if age <= spec.slack else "stale"
+        now_ts = utc_ts(datetime.now(timezone.utc))
+        horizon_limit = max(as_of_ts, now_ts) + timedelta(minutes=5)
+        avail_ts = pd.Timestamp(available)
+        age = as_of_ts - avail_ts
+        if avail_ts > horizon_limit:
+            status = "future_clock"
+            lag_days = float(age / pd.Timedelta(days=1))
+        else:
+            lag_days = max(0.0, float(age / pd.Timedelta(days=1)))
+            status = "fresh" if age <= spec.slack else "stale"
     blocking = spec.required and status != "fresh"
     return {
         "source": spec.source,

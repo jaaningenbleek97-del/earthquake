@@ -82,7 +82,7 @@ def run_aftershock(
     closed = days + pd.Timedelta(days=HORIZON_DAYS) <= catalog_end
     train_mask = closed & (days <= utc_ts(train_end))
     hold_mask = closed & (days >= utc_ts(holdout_start))
-    score_hold = week_mask(hold_mask)
+    score_hold = week_mask(hold_mask, days=days)
     latest = int(np.argmax(days.to_numpy()))
 
     pack = load_mainshock(root) or {}

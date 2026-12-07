@@ -102,14 +102,14 @@ def test_family_and_fdr():
 
 
 def test_planted_solar_flag_survives_holdout(tmp_path):
-    start = datetime(2014, 1, 1, tzinfo=timezone.utc)
-    days = [start + timedelta(days=i) for i in range(3300)]
+    start = datetime(2010, 1, 1, tzinfo=timezone.utc)
+    days = [start + timedelta(days=i) for i in range(4800)]
     issue = pd.to_datetime(days, utc=True)
     signal = np.zeros(len(days))
     quake_rows = []
-    for i in range(50, len(days) - 40, 80):
-        signal[i] = 1.0
-        when = days[i] + timedelta(days=3)
+    for i in range(60, len(days) - 40, 90):
+        signal[i : i + 30] = 1.0
+        when = days[i + 15]
         quake_rows.append(
             {
                 "observed_at": when,
@@ -223,14 +223,14 @@ def test_fresh_hunt_skips_catalog_and_japan(tmp_path):
 
 
 def test_sequence_hunt_plants_and_skips_solar(tmp_path):
-    start = datetime(2017, 1, 1, tzinfo=timezone.utc)
-    days = [start + timedelta(days=i) for i in range(2200)]
+    start = datetime(2010, 1, 1, tzinfo=timezone.utc)
+    days = [start + timedelta(days=i) for i in range(4800)]
     issue = pd.to_datetime(days, utc=True)
     signal = np.zeros(len(days))
     quake_rows = []
-    for i in range(50, len(days) - 40, 80):
-        signal[i] = 1.0
-        when = days[i] + timedelta(days=3)
+    for i in range(60, len(days) - 40, 90):
+        signal[i : i + 30] = 1.0
+        when = days[i + 15]
         quake_rows.append(
             {
                 "observed_at": when,

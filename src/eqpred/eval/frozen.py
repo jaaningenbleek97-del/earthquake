@@ -113,6 +113,9 @@ def hold_published_card(report: dict[str, Any], root: Path | None = None) -> dic
         region["climatology_brier"] = box.get("climatology_brier")
         region["issued_from"] = "gated"
         region["why"] = list(box.get("families") or [])
+        region["beats_climatology"] = family_earns_card(box.get("information_gain"))
+        for metric in ("lift", "hit_rate", "time_in_alarm", "csep", "brier_p_value", "brier_p_holm", "brier_week", "climatology_brier_week"):
+            region[metric] = box.get(metric)
         tw = dict(region.get("this_week") or {})
         tw.update(box.get("this_week") or {})
         region["this_week"] = tw
@@ -434,6 +437,8 @@ def apply_to_mainshock(
         region["issued_from"] = "gated"
         region["why"] = list(box.get("families") or [])
         region["beats_climatology"] = family_earns_card(box.get("information_gain"))
+        for metric in ("lift", "hit_rate", "time_in_alarm", "csep", "brier_p_value", "brier_p_holm", "brier_week", "climatology_brier_week"):
+            region[metric] = box.get(metric)
         tw = dict(region.get("this_week") or {})
         tw.update(box["this_week"])
         region["this_week"] = tw

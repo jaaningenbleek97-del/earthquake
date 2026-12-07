@@ -542,7 +542,7 @@ def seal_new_mornings(
             root=root,
         )
     votes = read_votes(root)
-    if votes and latest != _latest_ledger_day(3, root):
+    if votes and latest != _latest_ledger_day(3, root, model_ids={"", "published"}):
         hold_mask = np.zeros(len(days), dtype=bool)
         append_entries(
             apply_vote_rows(votes, design=design, catalog=catalog, days=days, hold_mask=hold_mask),
@@ -550,11 +550,17 @@ def seal_new_mornings(
         )
 
 
-def _latest_ledger_day(horizon: int, root: Path | None) -> str | None:
+def _latest_ledger_day(
+    horizon: int,
+    root: Path | None,
+    model_ids: set[str] | None = None,
+) -> str | None:
     days = [
         str(entry.get("issue_day") or "")
         for entry in read_ledger(root).get("entries") or []
-        if int(entry.get("horizon_days") or 0) == horizon and entry.get("issue_day")
+        if int(entry.get("horizon_days") or 0) == horizon
+        and entry.get("issue_day")
+        and (model_ids is None or str(entry.get("model_id") or "") in model_ids)
     ]
     return max(days) if days else None
 
@@ -652,6 +658,11 @@ def score_frozen_ledger(quakes: pd.DataFrame, root: Path | None = None) -> dict[
 _SAVED_REGION_ORDER = {"global": 0, "hikurangi": 1, "alpine": 2, "kermadec": 3}
 
 
+def reporting_lag(magnitude: float) -> pd.Timedelta:
+    """ComCat reporting latency: 6h for M7+, 24h for smaller targets."""
+    return pd.Timedelta(hours=6 if float(magnitude) >= 7.0 else 24)
+
+
 def saved_model_name(model_id: str, horizon: int) -> str:
     """Plain name for a locked call. The exam and the working cards stay distinct."""
     mid = str(model_id or "")
@@ -663,7 +674,7 @@ def saved_model_name(model_id: str, horizon: int) -> str:
         return "Working 30-day"
     if mid == "open.3d":
         return "3-day card"
-    if mid.startswith("v2."):
+    if mid.startswith("v2.") or mid.endswith(".v2"):
         return f"Clean v2 ({horizon}-day)"
     if mid.startswith("card."):
         return f"{horizon}-day card"
@@ -671,47 +682,62 @@ def saved_model_name(model_id: str, horizon: int) -> str:
 
 
 def saved_call_rows(quakes: pd.DataFrame | None = None, root: Path | None = None) -> dict[str, Any]:
-    """Every locked call, with a hit once its window has closed."""
+    """Every locked call, with explicit v1/v2 first-shock status once mature."""
     from eqpred.catalog import load_comcat
-    from eqpred.eval.decluster import fresh_hits
+    from eqpred.eval.decluster import LABEL_V1, LABEL_V2, fresh_hits
     from eqpred.ingest.run import effective_catalog_end
-    from eqpred.regions import REGIONS
+    from eqpred.regions import REGIONS, canonical_region_key
 
     entries = list(read_ledger(root).get("entries") or [])
     if quakes is None:
         quakes = load_comcat(root)
     catalog_end = effective_catalog_end(quakes, root)
     prepared: list[dict[str, Any]] = []
-    groups: dict[tuple[str, float, int, int], list[int]] = {}
+    groups: dict[tuple[str, float, int], list[int]] = {}
+    resolved_keys: dict[int, str | None] = {}
     for entry in entries:
-        region = str(entry.get("region") or "")
+        raw_region = str(entry.get("region") or "")
         horizon = int(entry.get("horizon_days") or 0)
         issue = str(entry.get("issue_day") or "")[:10]
         mag = entry.get("magnitude_min")
-        if not region or horizon <= 0 or not issue or mag is None:
+        if not raw_region or horizon <= 0 or not issue or mag is None:
             continue
-        lv = 2 if str(entry.get("model_id") or "").startswith("v2.") else 1
-        groups.setdefault((region, float(mag), horizon, lv), []).append(len(prepared))
+        try:
+            region_key: str | None = canonical_region_key(raw_region)
+        except KeyError:
+            region_key = None
+        idx = len(prepared)
+        resolved_keys[idx] = region_key
+        if region_key is not None:
+            groups.setdefault((region_key, float(mag), horizon), []).append(idx)
         prepared.append(entry)
-    closed_hit: dict[int, bool | None] = {}
-    for (region, mag, horizon, lv), idxs in groups.items():
-        if region not in REGIONS or catalog_end is None:
+    closed_v1: dict[int, bool | None] = {}
+    closed_v2: dict[int, bool | None] = {}
+    for (region_key, mag, horizon), idxs in groups.items():
+        if region_key not in REGIONS or catalog_end is None:
             for idx in idxs:
-                closed_hit[idx] = None
+                closed_v1[idx] = None
+                closed_v2[idx] = None
             continue
         days = pd.DatetimeIndex(
             [pd.Timestamp(str(prepared[idx]["issue_day"])[:10], tz="UTC") for idx in idxs]
         )
-        hits = fresh_hits(quakes, REGIONS[region], mag, days, horizon, label_version=lv)
-        for idx, hit in zip(idxs, hits, strict=True):
+        hits_v1 = fresh_hits(quakes, REGIONS[region_key], mag, days, horizon, label_version=LABEL_V1)
+        hits_v2 = fresh_hits(quakes, REGIONS[region_key], mag, days, horizon, label_version=LABEL_V2)
+        lag = reporting_lag(mag)
+        for idx, hit1, hit2 in zip(idxs, hits_v1, hits_v2, strict=True):
             issue = pd.Timestamp(str(prepared[idx]["issue_day"])[:10], tz="UTC")
-            if catalog_end < issue + pd.Timedelta(days=horizon):
-                closed_hit[idx] = None
+            if catalog_end < issue + pd.Timedelta(days=horizon) + lag:
+                closed_v1[idx] = None
+                closed_v2[idx] = None
             else:
-                closed_hit[idx] = bool(hit)
+                closed_v1[idx] = bool(hit1)
+                closed_v2[idx] = bool(hit2)
     rows: list[dict[str, Any]] = []
     for idx, entry in enumerate(prepared):
-        hit = closed_hit.get(idx)
+        hit_v1 = closed_v1.get(idx)
+        hit_v2 = closed_v2.get(idx)
+        hit = hit_v2
         horizon = int(entry.get("horizon_days") or 0)
         if hit is None:
             status, status_plain = "waiting", "still waiting"
@@ -727,6 +753,7 @@ def saved_call_rows(quakes: pd.DataFrame | None = None, root: Path | None = None
                 "model_id": model_id,
                 "model": saved_model_name(model_id, horizon),
                 "region": str(entry.get("region") or ""),
+                "region_key": resolved_keys.get(idx),
                 "label": entry.get("label") or entry.get("region"),
                 "horizon_days": horizon,
                 "magnitude_min": entry.get("magnitude_min"),
@@ -737,6 +764,8 @@ def saved_call_rows(quakes: pd.DataFrame | None = None, root: Path | None = None
                 "climatology_chance_plain": entry.get("climatology_chance_plain"),
                 "status": status,
                 "status_plain": status_plain,
+                "hit_first_shock_v1": hit_v1,
+                "hit_first_shock_v2": hit_v2,
                 "forecast": forecast,
                 "written_day": written_day,
                 "written_plain": written_plain,
@@ -876,19 +905,23 @@ def score_saved_calls(quakes: pd.DataFrame | None = None, root: Path | None = No
     pack = saved_call_rows(quakes, root)
     report = {
         "scored_at": iso(datetime.now(timezone.utc)),
+        "label_version": 2,
         "writes_issued_p": False,
         "n": pack["n"],
         "n_closed": pack["n_closed"],
         "n_waiting": pack["n_waiting"],
         "n_hits": pack["n_hits"],
+        "n_hits_v1": sum(1 for row in pack["rows"] if row.get("hit_first_shock_v1") is True),
+        "n_hits_v2": sum(1 for row in pack["rows"] if row.get("hit_first_shock_v2") is True),
         "n_not_forecasts": pack["n_not_forecasts"],
         "plain": pack["plain"],
         "tracks": pack["tracks"],
         "by_region": pack["by_region"],
     }
-    dest = data_dir(root) / "eval" / "saved_calls_score.json"
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    write_json(dest, report, default=str)
+    eval_dir = data_dir(root) / "eval"
+    eval_dir.mkdir(parents=True, exist_ok=True)
+    write_json(eval_dir / "saved_calls_score.json", report, default=str)
+    write_json(eval_dir / "saved_calls_score_v2.json", report, default=str)
     return report
 
 

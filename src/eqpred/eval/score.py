@@ -8,10 +8,13 @@ import pandas as pd
 
 from scipy.stats import spearmanr
 
-from eqpred.eval.nearmiss import grade_card
+from eqpred.eval.decluster import LABEL_V1, LABEL_V2, fresh_hits
+from eqpred.eval.nearmiss import TIME_GRACE_HOURS, grade_card
+from eqpred.eval.vote_freeze import reporting_lag
 from eqpred.ingest.run import effective_catalog_end, latest_raw
 from eqpred.models.anti import invert_grade, is_anti_model
 from eqpred.paths import prediction_batches, prediction_dir
+from eqpred.regions import REGIONS, canonical_region_key
 from eqpred.stamp import parse_utc, utc_ts
 
 
@@ -61,8 +64,13 @@ def score_predictions(root: Path | None = None) -> pd.DataFrame:
     catalog_end = effective_catalog_end(quakes, root)
 
     rows = []
-    for card in cards:
-        closed = catalog_end is not None and utc_ts(card["valid_to"]) <= catalog_end
+    v2_rows = []
+    groups: dict[tuple[str, float, int], list[int]] = {}
+    parsed_cards: list[tuple[pd.Timestamp, pd.Timestamp, str | None, bool, float, int]] = []
+    for idx, card in enumerate(cards):
+        valid_to = utc_ts(card["valid_to"])
+        issued_at = utc_ts(card["issued_at"])
+        closed = catalog_end is not None and valid_to <= catalog_end
         if closed:
             graded = grade_card(card, quakes)
             if is_anti_model(card.get("model_id")):
@@ -70,33 +78,70 @@ def score_predictions(root: Path | None = None) -> pd.DataFrame:
         else:
             graded = _ungraded()
         region = card["region"]
-        rows.append(
+        raw_region = str(region.get("name", region.get("kind")))
+        try:
+            region_key: str | None = canonical_region_key(raw_region)
+        except KeyError:
+            region_key = None
+        mag = float(card["magnitude_min"])
+        horizon = int(card["horizon_days"])
+        anti = is_anti_model(card.get("model_id"))
+        base_row = {
+            "prediction_id": card["prediction_id"],
+            "model_id": card["model_id"],
+            "issued_at": card["issued_at"],
+            "written_at": card.get("written_at"),
+            "card_kind": card.get("card_kind") or "retrospective",
+            "kind": card["kind"],
+            "value": card["value"],
+            "competitor_etas_p": card.get("competitor_etas_p"),
+            "competitor_climatology_p": card.get("competitor_climatology_p"),
+            "magnitude_min": card["magnitude_min"],
+            "region": raw_region,
+            "window_closed": bool(closed),
+            "hit": graded["hit"],
+            "n_events": graded["n_events"],
+            "near_miss": graded["near_miss"],
+            "miss_km": graded["miss_km"],
+            "miss_hours": graded["miss_hours"],
+            "miss_mag": graded["miss_mag"],
+            "near_magnitude": graded["near_magnitude"],
+            "near_place": graded["near_place"],
+        }
+        rows.append(base_row)
+        lag = reporting_lag(mag)
+        tol_lag = max(lag, pd.Timedelta(hours=TIME_GRACE_HOURS))
+        tol_closed = catalog_end is not None and (valid_to + tol_lag <= catalog_end)
+        fs_closed = catalog_end is not None and (valid_to + lag <= catalog_end)
+        tol_graded = graded if tol_closed else _ungraded()
+        v2_rows.append(
             {
-                "prediction_id": card["prediction_id"],
-                "model_id": card["model_id"],
-                "issued_at": card["issued_at"],
-                "written_at": card.get("written_at"),
-                "card_kind": card.get("card_kind") or "retrospective",
-                "kind": card["kind"],
-                "value": card["value"],
-                "competitor_etas_p": card.get("competitor_etas_p"),
-                "competitor_climatology_p": card.get("competitor_climatology_p"),
-                "magnitude_min": card["magnitude_min"],
-                "region": region.get("name", region.get("kind")),
-                "window_closed": bool(closed),
-                "hit": graded["hit"],
-                "n_events": graded["n_events"],
-                "near_miss": graded["near_miss"],
-                "miss_km": graded["miss_km"],
-                "miss_hours": graded["miss_hours"],
-                "miss_mag": graded["miss_mag"],
-                "near_magnitude": graded["near_magnitude"],
-                "near_place": graded["near_place"],
+                **base_row,
+                "region_key": region_key,
+                "tolerance_closed": bool(tol_closed),
+                "first_shock_closed": bool(fs_closed),
+                "hit_tolerance": None if not tol_closed else bool(tol_graded["hit"]),
+                "hit_first_shock_v1": None,
+                "hit_first_shock_v2": None,
             }
         )
+        parsed_cards.append((issued_at, valid_to, region_key, anti, mag, horizon))
+        if fs_closed and region_key in REGIONS:
+            groups.setdefault((region_key, mag, horizon), []).append(idx)
+
+    for (region_key, mag, horizon), idxs in groups.items():
+        days = pd.DatetimeIndex([parsed_cards[i][0].normalize() for i in idxs])
+        h1 = fresh_hits(quakes, REGIONS[region_key], mag, days, horizon, label_version=LABEL_V1)
+        h2 = fresh_hits(quakes, REGIONS[region_key], mag, days, horizon, label_version=LABEL_V2)
+        for i, v1_hit, v2_hit in zip(idxs, h1, h2, strict=True):
+            anti = parsed_cards[i][3]
+            v2_rows[i]["hit_first_shock_v1"] = bool(not v1_hit if anti else v1_hit)
+            v2_rows[i]["hit_first_shock_v2"] = bool(not v2_hit if anti else v2_hit)
+
     ledger = pd.DataFrame(rows)
-    dest = prediction_dir(root) / "ledger.parquet"
-    ledger.to_parquet(dest, index=False)
+    out_dir = prediction_dir(root)
+    ledger.to_parquet(out_dir / "ledger.parquet", index=False)
+    pd.DataFrame(v2_rows).to_parquet(out_dir / "ledger_v2.parquet", index=False)
     return ledger
 
 

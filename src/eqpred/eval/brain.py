@@ -115,6 +115,23 @@ def load_memory(root: Path | None = None) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+CATALOG_DERIVED_FAMILIES = frozenset(
+    {
+        "catalog",
+        "fresh_catalog",
+        "interface",
+        "slab",
+        "mechanism",
+        "rupture",
+        "migration",
+        "graph",
+        "analog",
+        "slowslip",
+        "offshore",
+    }
+)
+
+
 def _driver_columns(features: pd.DataFrame, *, unconventional_only: bool) -> list[str]:
     out: list[str] = []
     for col in features.columns:
@@ -122,9 +139,10 @@ def _driver_columns(features: pd.DataFrame, *, unconventional_only: bool) -> lis
             continue
         if not pd.api.types.is_numeric_dtype(features[col]):
             continue
-        if driver_family(col) == "foil":
+        fam = driver_family(col)
+        if fam == "foil":
             continue
-        if unconventional_only and driver_family(col) == "catalog":
+        if unconventional_only and fam in CATALOG_DERIVED_FAMILIES:
             continue
         out.append(str(col))
     return out

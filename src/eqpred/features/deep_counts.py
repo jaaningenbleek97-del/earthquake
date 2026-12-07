@@ -39,7 +39,10 @@ def window_counts(
     for origin, public in zip(obs, avail, strict=True):
         if pd.isna(origin) or pd.isna(public):
             continue
-        start = max(origin.astype("datetime64[D]") + one, public.astype("datetime64[D]"))
+        public_day = public.astype("datetime64[D]")
+        if np.datetime64(public, "ns") > np.datetime64(public_day, "ns"):
+            public_day = public_day + one
+        start = max(origin.astype("datetime64[D]") + one, public_day)
         stop = origin.astype("datetime64[D]") + one + span
         lo = int(np.searchsorted(ordered, np.datetime64(start, "ns"), side="left"))
         hi = int(np.searchsorted(ordered, np.datetime64(stop, "ns"), side="left"))

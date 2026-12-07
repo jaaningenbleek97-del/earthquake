@@ -252,6 +252,7 @@ def run_csep(
     features: pd.DataFrame | None = None,
     quakes: pd.DataFrame | None = None,
     daily: dict[str, dict[str, Any]] | None = None,
+    label_version: int = 2,
 ) -> dict[str, Any]:
     """Score the issued fresh-shock daily p with the CSEP battery."""
     from eqpred.eval.mainshock import issued_fresh_daily
@@ -285,7 +286,14 @@ def run_csep(
         if series is None:
             continue
         p = np.asarray(series.reindex(days).to_numpy(dtype=float), dtype=float)
-        hits = fresh_hits(catalog, REGIONS[region_id], mag, days, HORIZON_DAYS).astype(float)
+        hits = fresh_hits(
+            catalog,
+            REGIONS[region_id],
+            mag,
+            days,
+            HORIZON_DAYS,
+            label_version=label_version,
+        ).astype(float)
         scored = score_forecast(p, hits, hold_week)
         expected[region_id] = float(_expected_count(p[hold_week]).sum()) if hold_week.any() else 0.0
         observed[region_id] = float(hits[hold_week].sum()) if hold_week.any() else 0.0

@@ -15,7 +15,7 @@ import pandas as pd
 from eqpred.ingest.http import fetch_json, fetch_text
 from eqpred.ingest.wells import _hilltop_get, parse_hilltop_xml
 from eqpred.records import iso
-from eqpred.stamp import utc_ts
+from eqpred.stamp import merge_daily, parse_utc, utc_ts
 
 SOURCE = "hydro.surface"
 LICENSE = "https://www.lawa.org.nz/"
@@ -69,7 +69,7 @@ def daily_hydro(samples: pd.DataFrame) -> pd.DataFrame:
         .agg(
             hydro_nz=("hydro_level", "median"),
             hydro_nz_d1=("hydro_d1", "median"),
-            available_at=("available_at", "min"),
+            available_at=("available_at", "max"),
         )
         .rename(columns={"_day": "observed_at"})
     )
@@ -169,7 +169,12 @@ def pull_hydro(start: datetime, end: datetime, run_id: str) -> pd.DataFrame:
     if wet.empty:
         return surface
     wet_cols = [c for c in ("hydro_gwet", "hydro_precip") if c in wet.columns]
-    return surface.merge(wet[["observed_at", *wet_cols]], on="observed_at", how="outer")
+    merged = merge_daily(surface, wet, wet_cols)
+    if "source" in merged.columns:
+        merged["source"] = merged["source"].fillna(SOURCE)
+    merged["observed_at"] = pd.to_datetime(merged["observed_at"], utc=True).dt.strftime("%Y-%m-%dT00:00:00Z")
+    merged["available_at"] = pd.to_datetime(merged["available_at"], utc=True).map(lambda ts: iso(ts.to_pydatetime()))
+    return merged.sort_values("observed_at").reset_index(drop=True)
 
 
 POWER_SITES = (

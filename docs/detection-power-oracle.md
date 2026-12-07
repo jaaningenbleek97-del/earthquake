@@ -1,5 +1,10 @@
 # Detection-Power Oracle — pre-registered spec (idea: injection-recovery)
 
+> **Correction (2026-12-02):** the v1 alignment (run-ends of 30-day labels, L=7/W=7
+> support straddling the event) is superseded by
+> `docs/detection-power-oracle-v2.md`, which injects at actual v2 mainshock
+> timestamps. The spec and results below are preserved as the pre-correction record.
+
 Status: **SPEC — not yet implemented.** Freeze before any run. The 2009+ holdout is
 report-only and is NOT used to choose anything here.
 

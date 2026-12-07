@@ -7,7 +7,7 @@ from eqpred.eval.aftershock import load_aftershock, run_aftershock
 from eqpred.eval.horizon import HORIZON_DAYS
 
 
-def _frames(n=1400):
+def _frames(n=2800):
     start = datetime(2016, 1, 1, tzinfo=timezone.utc)
     days = pd.date_range(start, periods=n, freq="D", tz="UTC")
     features = pd.DataFrame({"issue_time": days, "proton_density_cm3": np.full(n, 6.0)})

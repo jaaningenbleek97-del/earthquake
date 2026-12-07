@@ -60,20 +60,22 @@ def _daily_spf(spf: pd.DataFrame) -> pd.DataFrame:
     indexed = frame.set_index("observed_at")
     out = pd.DataFrame(index=daily_idx)
     for col in ("spf_north_ut", "spf_south_ut", "spf_average_ut"):
-        out[col] = indexed[col].reindex(daily_idx).interpolate(limit=15)
+        out[col] = indexed[col].reindex(daily_idx).ffill(limit=15)
     return out.reset_index().rename(columns={"index": "observed_at"})
 
 
 def _local_extrema(values: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Causal extrema confirmation: day i confirms a peak/trough at i - 2."""
     peaks: list[int] = []
     troughs: list[int] = []
-    for i in range(2, len(values) - 2):
-        window = values[i - 2 : i + 3]
+    for i in range(4, len(values)):
+        window = values[i - 4 : i + 1]
         if np.any(np.isnan(window)):
             continue
-        if values[i] == np.nanmax(window) and values[i] > values[i - 1]:
+        center = values[i - 2]
+        if center == np.nanmax(window) and center > values[i - 3]:
             peaks.append(i)
-        if values[i] == np.nanmin(window) and values[i] < values[i - 1]:
+        if center == np.nanmin(window) and center < values[i - 3]:
             troughs.append(i)
     return np.array(peaks, dtype=int), np.array(troughs, dtype=int)
 
@@ -170,11 +172,12 @@ def significant_windows(
         parts = [p for p in (peaks, troughs) if len(p)]
         extrema = np.concatenate(parts) if parts else np.array([], dtype=int)
         for idx in extrema:
-            if abs(series[idx]) < min_abs:
+            amp = abs(series[idx - 2])
+            if amp < min_abs:
                 continue
-            extra = int(cfg["peak_extra"] * min(1.0, abs(series[idx]) / p95))
+            extra = int(cfg["peak_extra"] * min(1.0, amp / p95))
             half = int(cfg["peak_half"]) + extra
-            lo, hi = max(0, idx - half), min(n, idx + half + 1)
+            lo, hi = idx, min(n, idx + 2 * half + 1)
             on[lo:hi] = True
 
     last_avg_rev = -10**9
@@ -190,13 +193,14 @@ def significant_windows(
             if is_avg:
                 last_avg_rev = idx
             half = int(cfg["reversal_half"])
-            lo, hi = max(0, idx - half), min(n, idx + half + 1)
+            lo, hi = idx, min(n, idx + 2 * half + 1)
             on[lo:hi] = True
 
     if quakes is not None and not quakes.empty:
         q = quakes.copy()
-        q["observed_at"] = parse_utc(q["observed_at"])
-        big = q.loc[q["magnitude"] >= 8.0, "observed_at"]
+        avail_col = "available_at" if "available_at" in q.columns else "observed_at"
+        q["_seen_day"] = parse_utc(q[avail_col]).dt.floor("D")
+        big = q.loc[q["magnitude"] >= 8.0, "_seen_day"].dropna()
         dates = daily["observed_at"]
         delayed = on.copy()
         for t0 in big:
@@ -211,8 +215,9 @@ def significant_windows(
                 else:
                     continue
                 delayed[i] = False
-                j = min(n - 1, i + shift)
-                delayed[j] = True
+                j = i + shift
+                if j < n:
+                    delayed[j] = True
         on = delayed
 
     return pd.Series(on, index=daily["observed_at"], name=name)
@@ -231,10 +236,10 @@ def apply_train_budget(
     """
     cut = utc_ts(train_end)
     aligned = strength.reindex(windows.index)
-    train = windows.loc[windows.index < cut]
+    train = windows.loc[windows.index <= cut]
     if train.empty or float(train.mean()) <= max_frac:
         return windows.astype(bool), 0.0
-    train_s = aligned.loc[aligned.index < cut]
+    train_s = aligned.loc[aligned.index <= cut]
     on_s = train_s.where(train.reindex(train_s.index).fillna(False))
     n_keep = max(1, int(np.floor(max_frac * len(train))))
     ranked = on_s.dropna().sort_values(ascending=False)

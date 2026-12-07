@@ -31,7 +31,7 @@ def test_week_mask_keeps_one_morning_per_week():
     mask = np.ones(70, dtype=bool)
     weekly = week_mask(mask, stride=7, min_keep=8)
     assert int(weekly.sum()) == 10
-    daily = week_mask(np.ones(20, dtype=bool), stride=7, min_keep=80)
+    daily = week_mask(np.ones(20, dtype=bool), stride=7, min_keep=80, fallback=True)
     assert int(daily.sum()) == 20
 
 

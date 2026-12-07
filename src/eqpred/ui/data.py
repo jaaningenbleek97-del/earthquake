@@ -435,7 +435,29 @@ def snapshot(root: Path | None = None) -> dict:
         },
         "model_labels": MODEL_LABELS,
         "saved_calls": _saved_calls(quakes, root),
+        "saved_calls_score": _load_saved_calls_score(root),
     }
+
+
+def _load_saved_calls_score(root: Path | None = None) -> dict | None:
+    for name in ("saved_calls_score_v2.json", "saved_calls_score.json"):
+        path = data_dir(root) / "eval" / name
+        if path.exists():
+            return json.loads(path.read_text(encoding="utf-8"))
+    return None
+
+
+def _is_stale_day(issue_day: str | None, *, max_lag_days: int = 2) -> bool:
+    if not issue_day:
+        return True
+    try:
+        day = pd.Timestamp(str(issue_day)[:10], tz="UTC")
+    except Exception:
+        return True
+    if pd.isna(day):
+        return True
+    today = pd.Timestamp(datetime.now(timezone.utc).date(), tz="UTC")
+    return bool((today - day) > pd.Timedelta(days=max_lag_days))
 
 
 def query_ledger(
@@ -842,6 +864,9 @@ def _attach_mainshock(card: dict, pack: dict | None, *, issue_day: str | None = 
         "held_to_climatology": held,
         "fresh_parts": [{"name": name, "label": name, "gain": None} for name in why],
         "fresh_sentence": display_sentence,
+        "issue_day": str(match.get("issue_day") or str(card.get("issued_at") or "")[:10])[:10] or None,
+        "track": "frozen_published",
+        "is_stale": _is_stale_day(str(match.get("issue_day") or str(card.get("issued_at") or "")[:10])),
         "week_state": match.get("week_state") or ("rate" if held else "beat"),
         "traffic_light": match.get("traffic_light"),
         "traffic_sentence": match.get("traffic_sentence"),
@@ -955,6 +980,7 @@ def _attach_last_week(card: dict, pack: dict | None) -> dict:
         "last_week_raw_chance_plain": fresh_raw_chance,
         "last_week_why": list(match.get("why") or []),
         "last_week_held": held,
+        "last_week_state": match.get("week_state"),
         "last_week_sentence": match.get("sentence"),
         "last_week_climatology_p": match.get("climatology_p"),
         "last_week_climatology_chance_plain": match.get("climatology_chance_plain"),
@@ -1100,6 +1126,9 @@ def _apply_live_row(card: dict | None, row: dict) -> dict:
             "climatology_p": climate,
             "climatology_chance_plain": climate_chance,
             "issued_at": f"{issue}T00:00:00Z" if issue else base.get("issued_at"),
+            "issue_day": issue or None,
+            "track": "working_30d",
+            "is_stale": _is_stale_day(issue),
             "live": True,
             "mainshock": True,
             "hit": None,

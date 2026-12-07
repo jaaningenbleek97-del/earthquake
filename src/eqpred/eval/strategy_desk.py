@@ -10,6 +10,13 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from eqpred.eval.strategy_signals import (
+    SIGNAL_CATEGORY,
+    SIGNAL_STRATEGIES,
+    SIGNAL_STRATEGY_IDS,
+    apply_signal_strategy,
+    load_strategy_signals,
+)
 from eqpred.paths import data_dir
 from eqpred.safe_io import replace_file, write_json
 
@@ -20,7 +27,7 @@ LABELS = {
     "alpine": "Alpine Fault",
     "kermadec": "Kermadec",
 }
-STRATEGIES = (
+CORE_STRATEGIES = (
     ("best_conjunction", "Pair that held from 1990 to 2008"),
     ("stable_slowslip", "Slow slip that held in three eras"),
     ("median_groups", "Middle group vote"),
@@ -91,6 +98,12 @@ STRATEGIES = (
     ("compound", "Stack the one-day chance"),
     ("matched", "Matched mornings"),
 )
+STRATEGIES = CORE_STRATEGIES + tuple((sid, label) for sid, label, _cat in SIGNAL_STRATEGIES)
+STRATEGY_CATALOG: tuple[dict[str, str], ...] = tuple(
+    {"id": sid, "label": label, "category": SIGNAL_CATEGORY.get(sid, "core")}
+    for sid, label in STRATEGIES
+)
+STRATEGY_CATEGORIES: dict[str, str] = {row["id"]: row["category"] for row in STRATEGY_CATALOG}
 # Rules that cleared the 2009–2018 backtest. The name locks the knobs.
 PRESETS = {
     "alarm_14_15": {"kind": "alarm", "lag_days": 14, "alarm_share": 0.15},
@@ -561,6 +574,7 @@ def score_strategy(
     lag_days: int = 0,
     root: Path | None = None,
     tape_name: str | None = None,
+    record: bool = True,
 ) -> dict[str, Any]:
     tape_name = tape_name or DEFAULT_TAPE
     tape = load_tape(root, name=tape_name)
@@ -607,6 +621,7 @@ def score_strategy(
             "val": val,
             "exam": exam,
             "purge": horizon,
+            "root": root,
         }
         cards.append(card)
         bundle.append({"model": card["model"], "c": card["c"], "y": card["y"], "val": val})
@@ -714,27 +729,30 @@ def score_strategy(
         rows.append(row)
     label = dict(STRATEGIES)[strategy]
     version = int(meta.get("label_version") or 1)
-    saved = _save_replay(
-        forecast_parts,
-        strategy=strategy,
-        label=label,
-        version=version,
-        tape_name=tape["requested_name"],
-        knobs={
-            "shrink": chosen_shrink,
-            "odds": chosen_odds,
-            "alarm_share": alarm_share,
-            "rarity_n0": rarity_n0,
-            "bins": bins,
-            "agree_min": agree_min,
-            "matched_k": matched_k,
-            "use_readings": use_readings,
-            "lag_days": lag_days,
-            "kind": kind,
-            "horizon_days": horizon,
-        },
-        root=root,
-    )
+    if record:
+        saved = _save_replay(
+            forecast_parts,
+            strategy=strategy,
+            label=label,
+            version=version,
+            tape_name=tape["requested_name"],
+            knobs={
+                "shrink": chosen_shrink,
+                "odds": chosen_odds,
+                "alarm_share": alarm_share,
+                "rarity_n0": rarity_n0,
+                "bins": bins,
+                "agree_min": agree_min,
+                "matched_k": matched_k,
+                "use_readings": use_readings,
+                "lag_days": lag_days,
+                "kind": kind,
+                "horizon_days": horizon,
+            },
+            root=root,
+        )
+    else:
+        saved = {"n_forecasts": 0}
     saved_sentence = ""
     if saved.get("n_forecasts"):
         saved_sentence = (
@@ -745,6 +763,8 @@ def score_strategy(
         "ready": True,
         "strategy": strategy,
         "label": label,
+        "category": STRATEGY_CATEGORIES.get(strategy, "core"),
+        "mapping_mode": next((c.get("_mapping_mode") for c in cards if c.get("_mapping_mode")), None),
         "saved": saved,
         "horizon_days": horizon,
         "choices": {
@@ -901,6 +921,24 @@ def _predict(strategy, card, model, matrix, shrink, odds, alarm_share, rarity_n0
         pred = apply_rarity(lagged, y, c, fit, rarity_n0)
     elif strategy == "alarm_rarity":
         pred = apply_alarm_rarity(lagged, y, c, fit, val, alarm_share, rarity_n0)
+    elif strategy in SIGNAL_STRATEGY_IDS:
+        signals = load_strategy_signals(card.get("root"))
+        sig = None if not signals else signals.get(f"{strategy}__{card['region']}")
+        pred, mode = apply_signal_strategy(
+            sig,
+            y,
+            c,
+            fit,
+            val,
+            horizon=int(card.get("horizon") or 30),
+            alarm_share=alarm_share,
+            rarity_n0=rarity_n0,
+            bins=bins,
+            shrink=shrink,
+            odds=odds,
+            lag_days=lag_days,
+        )
+        card["_mapping_mode"] = mode
     else:
         from eqpred.eval.new_strategies import apply_new
 

@@ -42,6 +42,10 @@ function Invoke-Step([string]$Name, [string[]]$Arguments) {
 }
 
 Wait-NetworkReady
-Invoke-Step "ingest earthquake catalogs" @("ingest", "--wave", "catalogs", "--start", $start, "--end", $end) | Out-Null
-if ((Invoke-Step "score closed windows" @("score")) -ne 0) { exit 1 }
+$ingestRc = Invoke-Step "ingest earthquake catalogs" @("ingest", "--wave", "catalogs", "--start", $start, "--end", $end)
+if ($ingestRc -ne 0) {
+    "warning: ingest earthquake catalogs exited with code $ingestRc" | Out-File -FilePath $log -Append -Encoding utf8
+}
+$scoreRc = Invoke-Step "score closed windows" @("score")
+if ($scoreRc -ne 0 -or $ingestRc -ne 0) { exit 1 }
 exit 0

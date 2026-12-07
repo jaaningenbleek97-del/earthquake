@@ -57,3 +57,52 @@ def test_draft_replaces_the_frozen_card_only_after_both_tests():
     assert blocked["ready"] is False
     ready = promotion_status(check, {"global": 0.03, "hikurangi": 0.02}, n_post_lock=40)
     assert ready["ready"] is True
+
+
+def test_hold_published_card_strips_working_metrics_from_frozen_rows(tmp_path):
+    from eqpred.eval.frozen import frozen_path, hold_published_card
+    from eqpred.safe_io import write_json
+
+    write_json(
+        frozen_path(tmp_path),
+        {
+            "locked_at": "2026-09-21T00:00:00Z",
+            "family_ig_min": 0.01,
+            "week": [{"region": "global", "p": 0.57, "issue_day": "2026-09-21"}],
+            "boxes": {
+                "global": {
+                    "recipe": "frozen|mix0.00",
+                    "information_gain": 0.0,
+                    "brier": 0.2,
+                    "climatology_brier": 0.2,
+                    "families": [],
+                    "this_week": {"p": 0.57},
+                }
+            },
+        },
+    )
+    report = {
+        "week": [{"region": "global", "p": 0.82, "issue_day": "2026-12-06"}],
+        "regions": [
+            {
+                "region": "global",
+                "recipe": "working",
+                "lift": 0.25,
+                "hit_rate": 0.5,
+                "time_in_alarm": 0.2,
+                "csep": {"pass": True},
+                "brier_p_value": 0.01,
+                "brier_p_holm": 0.04,
+                "brier_week": 0.19,
+                "climatology_brier_week": 0.22,
+                "this_week": {"p": 0.82},
+            }
+        ],
+    }
+    held = hold_published_card(report, tmp_path)
+    row = held["regions"][0]
+    assert row["recipe"] == "frozen|mix0.00"
+    assert row["lift"] is None
+    assert row["csep"] is None
+    assert row["hit_rate"] is None
+    assert row["brier_p_value"] is None

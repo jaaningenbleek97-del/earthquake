@@ -7,7 +7,7 @@ import pandas as pd
 
 from eqpred.eval.decluster import decluster
 from eqpred.eval.nulls import run_fusion_nulls
-from eqpred.features.davidson import significant_windows
+from eqpred.features.davidson import apply_train_budget, field_strength, significant_windows
 from eqpred.catalog import load_comcat, load_comcat_versions
 from eqpred.ingest.run import latest_raw
 from eqpred.models.etas import daily_background_and_cluster
@@ -36,9 +36,20 @@ def davidson_test(
     spf: pd.DataFrame,
     holdout_start: str,
     version: str = "v2",
+    train_end: str | None = None,
+    shift_days: int = 40,
+    apply_budget: bool = True,
 ) -> dict:
-    windows = significant_windows(spf, quakes, version=version)
-    m8 = quakes.loc[quakes["magnitude"] >= 8.0, "observed_at"].dt.floor("D")
+    locked_end = train_end or (utc_ts(holdout_start) - pd.Timedelta(days=1)).date().isoformat()
+    windows = significant_windows(spf, quakes, version=version, train_end=locked_end)
+    if shift_days:
+        windows.index = pd.DatetimeIndex(windows.index) + pd.Timedelta(days=int(shift_days))
+    if apply_budget:
+        strength = field_strength(spf)
+        if shift_days:
+            strength.index = pd.DatetimeIndex(strength.index) + pd.Timedelta(days=int(shift_days))
+        windows, _cut = apply_train_budget(windows, strength, locked_end)
+    m8 = parse_utc(quakes.loc[quakes["magnitude"] >= 8.0, "observed_at"]).dt.floor("D")
     hold = utc_ts(holdout_start)
     win = windows.loc[windows.index >= hold]
     hits = m8[m8 >= hold]
@@ -61,7 +72,9 @@ def davidson_test(
         p_value = 1.0
     return {
         "name": f"davidson_spf_m8_{version}",
+        "train_end": locked_end,
         "holdout_start": holdout_start,
+        "shift_days": int(shift_days),
         "n_m8": n,
         "m8_in_window": in_win,
         "hit_rate": None if n == 0 else in_win / n,
@@ -127,7 +140,7 @@ def issued_spf_test(feats: pd.DataFrame, quakes: pd.DataFrame, holdout_start: st
     hold = utc_ts(holdout_start)
     flags = feats.set_index("issue_time")["spf_significant_window"] > 0.5
     win = flags.loc[flags.index >= hold]
-    m8 = quakes.loc[quakes["magnitude"] >= 8.0, "observed_at"].dt.floor("D")
+    m8 = parse_utc(quakes.loc[quakes["magnitude"] >= 8.0, "observed_at"]).dt.floor("D")
     hits = m8[m8 >= hold]
     if win.empty:
         return {"name": "davidson_spf_m8_v2_budgeted", "error": "no window days"}
@@ -155,7 +168,7 @@ def quiet_spf_test(feats: pd.DataFrame, quakes: pd.DataFrame, holdout_start: str
     alarm = (lam <= quiet_cut) & (feats["spf_significant_window"].to_numpy() > 0.5)
     flagged = pd.Series(alarm, index=days)
     win = flagged.loc[flagged.index >= hold]
-    m8 = quakes.loc[quakes["magnitude"] >= 8.0, "observed_at"].dt.floor("D")
+    m8 = parse_utc(quakes.loc[quakes["magnitude"] >= 8.0, "observed_at"]).dt.floor("D")
     hits = m8[m8 >= hold]
     if win.empty:
         return {"name": "quiet_spf_m8", "error": "no days"}
@@ -173,12 +186,17 @@ def quiet_spf_test(feats: pd.DataFrame, quakes: pd.DataFrame, holdout_start: str
     }
 
 
-def run_battery(holdout_start: str = "2019-01-01", root: Path | None = None) -> list[dict]:
+def run_battery(
+    holdout_start: str = "2019-01-01",
+    root: Path | None = None,
+    output_name: str = "battery_v2.json",
+) -> list[dict]:
     quakes, spf, feats = _load(root)
+    train_end = (utc_ts(holdout_start) - pd.Timedelta(days=1)).date().isoformat()
     reports = [
-        davidson_test(quakes, spf, holdout_start, version="v1"),
-        davidson_test(quakes, spf, holdout_start, version="v2"),
-        davidson_test(quakes, _shift_spf(spf, 180), holdout_start, version="v2")
+        davidson_test(quakes, spf, holdout_start, version="v1", train_end=train_end),
+        davidson_test(quakes, spf, holdout_start, version="v2", train_end=train_end),
+        davidson_test(quakes, _shift_spf(spf, 180), holdout_start, version="v2", train_end=train_end)
         | {"name": "davidson_spf_m8_v2_timeshift_180d"},
         issued_spf_test(feats, quakes, holdout_start),
         quiet_spf_test(feats, quakes, holdout_start, root),
@@ -190,5 +208,6 @@ def run_battery(holdout_start: str = "2019-01-01", root: Path | None = None) -> 
     ]
     dest = feature_dir(root).parent / "eval"
     dest.mkdir(parents=True, exist_ok=True)
-    pd.DataFrame(reports).to_json(dest / "battery.json", orient="records", indent=2)
+    target = "battery_v2.json" if output_name == "battery.json" else output_name
+    pd.DataFrame(reports).to_json(dest / target, orient="records", indent=2)
     return reports

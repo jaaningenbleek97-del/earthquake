@@ -8,14 +8,19 @@ from zipfile import ZipFile, is_zipfile
 import pandas as pd
 
 from eqpred.records import iso
+from eqpred.regions import REGIONS, lon_spans
 
 SOURCE = "cams.so2"
 LICENSE = "https://ads.atmosphere.copernicus.eu/datasets/cams-global-reanalysis-eac4"
 LATENCY = timedelta(days=5)
-# CAMS EAC4 monthly / daily total column SO2 over Kermadec (no dateline wrap).
+# CAMS EAC4 monthly / daily total column SO2 over Kermadec (split across dateline).
 DATASET = "cams-global-reanalysis-eac4"
-# North / West / South / East. Raoul / trench west of the date line.
-AREA = [-25.5, 177.0, -37.0, 180.0]
+# North / West / South / East spans covering both sides of +-180E.
+AREAS = [
+    [-25.5, lo, -37.0, hi]
+    for lo, hi in lon_spans(REGIONS["kermadec"]["min_lon"], REGIONS["kermadec"]["max_lon"])
+]
+AREA = AREAS[0]
 VARIABLES = ("total_column_sulphur_dioxide",)
 
 
@@ -93,7 +98,8 @@ def parse_so2_netcdf(path: Path) -> pd.DataFrame:
         )
         if name is None:
             return pd.DataFrame()
-        arr = np.asarray(ds[name][:], dtype=float)
+        raw_var = ds[name][:]
+        arr = np.asarray(np.ma.filled(raw_var, np.nan), dtype=float)
         if hasattr(ds[name], "missing_value"):
             arr = np.where(arr == ds[name].missing_value, np.nan, arr)
         while arr.ndim > 1:
@@ -164,30 +170,34 @@ def pull_so2(start: datetime, end: datetime, ingest_run_id: str) -> pd.DataFrame
             request = _year_request(year, start, end)
             if request is None:
                 continue
-            dest = tmp_path / f"so2_{year}.nc"
-            part = _retrieve_so2(client, dest, request, str(year))
-            if part is not None and not part.empty:
-                frames.append(part)
-                continue
-            year_published = False
-            for month in range(1, 13):
-                month_req = _month_request(year, month, start, end)
-                if month_req is None:
+            for span_idx, area in enumerate(AREAS):
+                req_span = {**request, "area": area}
+                dest = tmp_path / f"so2_{year}_{span_idx}.nc"
+                part = _retrieve_so2(client, dest, req_span, f"{year}-s{span_idx}")
+                if part is not None and not part.empty:
+                    frames.append(part)
                     continue
-                month_dest = tmp_path / f"so2_{year}{month:02d}.nc"
-                month_part = _retrieve_so2(client, month_dest, month_req, f"{year}-{month:02d}")
-                if month_part is not None and not month_part.empty:
-                    frames.append(month_part)
-                    year_published = True
-                elif not year_published and month_part is None:
-                    print(f"  cams.so2 {year} not on ADS yet", flush=True)
-                    break
+                year_published = False
+                for month in range(1, 13):
+                    month_req = _month_request(year, month, start, end)
+                    if month_req is None:
+                        continue
+                    month_span = {**month_req, "area": area}
+                    month_dest = tmp_path / f"so2_{year}{month:02d}_{span_idx}.nc"
+                    month_part = _retrieve_so2(client, month_dest, month_span, f"{year}-{month:02d}-s{span_idx}")
+                    if month_part is not None and not month_part.empty:
+                        frames.append(month_part)
+                        year_published = True
+                    elif not year_published and month_part is None:
+                        print(f"  cams.so2 {year} not on ADS yet", flush=True)
+                        break
     if not frames:
         return pd.DataFrame()
     raw = pd.concat(frames, ignore_index=True)
     raw = raw.loc[(raw["observed_at"] >= start) & (raw["observed_at"] < end)]
     if raw.empty:
         return pd.DataFrame()
+    raw = raw.groupby("observed_at", as_index=False)["so2_kermadec_kgm2"].mean()
     out = []
     for rec in raw.to_dict(orient="records"):
         observed = rec["observed_at"]
@@ -199,7 +209,7 @@ def pull_so2(start: datetime, end: datetime, ingest_run_id: str) -> pd.DataFrame
             {
                 "source": SOURCE,
                 "observed_at": iso(observed),
-                "available_at": iso(observed + LATENCY),
+                "available_at": iso(observed + ADS_LAG),
                 "license": LICENSE,
                 "ingest_run_id": ingest_run_id,
                 "so2_kermadec_kgm2": rec["so2_kermadec_kgm2"],

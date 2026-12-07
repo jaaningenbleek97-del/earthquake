@@ -84,7 +84,7 @@ def parse_eop_finals(text: str) -> pd.DataFrame:
         year += 2000 if mjd >= 51544 else 1900
         body = raw[15:]
         flag_at = next((i for i, ch in enumerate(body) if ch in "IP"), -1)
-        if flag_at < 0:
+        if flag_at < 0 or body[flag_at] != "I":
             continue
         nums = body[flag_at + 1 :].replace("P", " ").replace("I", " ").split()
         if len(nums) < 3:

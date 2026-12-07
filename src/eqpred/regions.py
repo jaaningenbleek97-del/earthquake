@@ -58,6 +58,20 @@ REGIONS = {
 }
 
 
+REGION_ALIASES = {
+    **{key: key for key in REGIONS},
+    **{str(spec["name"]): key for key, spec in REGIONS.items() if spec.get("name")},
+}
+
+
+def canonical_region_key(name: str) -> str:
+    """Resolve a region key or display name (e.g. 'alpine_fault') to its canonical REGIONS key."""
+    key = REGION_ALIASES.get(str(name or "").strip())
+    if key is None:
+        raise KeyError(f"unknown region: {name!r}")
+    return key
+
+
 def wrap180(lon: float) -> float:
     return ((lon + 180.0) % 360.0) - 180.0
 

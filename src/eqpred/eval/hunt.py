@@ -60,7 +60,7 @@ FRESH_LAGS = (
 SEQUENCE_LAGS = (0, 1, 2, 3, 5, 7, 10, 14)
 FDR_Q = 0.10
 HOLDOUT_P = 0.05
-MIN_PAIR = 80
+MIN_PAIR = 24
 LOUDEST = 40
 
 TARGETS = (
@@ -628,9 +628,9 @@ def run_hunt(
     discover_raw, confirm_raw, replay_raw, confirm_start = era_masks(
         days, closed, train_end, holdout_start
     )
-    discover_mask = week_mask(discover_raw)
-    confirm_mask = week_mask(confirm_raw)
-    replay_mask = week_mask(replay_raw)
+    discover_mask = week_mask(discover_raw, days=days)
+    confirm_mask = week_mask(confirm_raw, days=days)
+    replay_mask = week_mask(replay_raw, days=days)
 
     columns = _driver_columns(feat)
     geo_quiet = None

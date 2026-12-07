@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass
 from datetime import datetime
+import json
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -119,7 +121,14 @@ def _piecewise_kterm_loop(
     origins = ev.copy()
     origins["event_id"] = origins["event_id"].astype(str)
     origins["observed_at"] = parse_utc(origins["observed_at"])
-    origin_by_id = origins.drop_duplicates("event_id").set_index("event_id")["observed_at"]
+    dedup_origins = origins.drop_duplicates("event_id")
+    origin_by_id = dedup_origins.set_index("event_id")["observed_at"]
+    weight_by_id: dict[str, float] = {}
+    if "_etas_w" in dedup_origins.columns:
+        raw_weights = pd.to_numeric(dedup_origins["_etas_w"], errors="coerce")
+        for eid_w, w_val in zip(dedup_origins["event_id"], raw_weights, strict=True):
+            if pd.notna(w_val):
+                weight_by_id[str(eid_w)] = float(w_val)
 
     for eid, grp in v.groupby("event_id", sort=False):
         if eid not in origin_by_id.index:
@@ -129,6 +138,7 @@ def _piecewise_kterm_loop(
         mags = grp["magnitude"].to_numpy(dtype=float)
         statuses = grp["status"].to_numpy()
         t_vis_all = _times_days(pd.Series(pd.to_datetime(stamps, utc=True)), origin)
+        weight = weight_by_id.get(str(eid), 1.0)
         for i in range(len(grp)):
             if statuses[i] == "deleted":
                 break
@@ -136,13 +146,6 @@ def _piecewise_kterm_loop(
                 continue
             t_vis = float(t_vis_all[i])
             t_stop = float(t_vis_all[i + 1]) if i + 1 < len(grp) else np.inf
-            weight = 1.0
-            if "_etas_w" in ev.columns:
-                match = ev.loc[ev["event_id"].astype(str) == str(eid), "_etas_w"]
-                if not match.empty:
-                    raw = pd.to_numeric(match.iloc[0], errors="coerce")
-                    if pd.notna(raw):
-                        weight = float(raw)
             kt = params.k * np.exp(params.alpha * (float(mags[i]) - params.m0)) * weight
             _accumulate_omori(rate, ti, t_vis, t_stop, kt, n_days, max_age_days, c, one_m_p)
 
@@ -155,7 +158,7 @@ def daily_background_and_cluster(
     versions: pd.DataFrame | None = None,
 ) -> np.ndarray:
     """Expected event count per calendar day from temporal ETAS (history only)."""
-    from eqpred.catalog import apply_completeness
+    from eqpred.catalog import _untrusted_version_ids, apply_completeness
 
     params = params.clip()
     origin = days[0]
@@ -180,7 +183,8 @@ def daily_background_and_cluster(
         _plain_kterm_loop(ev, origin, params, rate, n_days, max_age_days, c, one_m_p)
         return rate
 
-    versioned_ids = set(versions["event_id"].dropna().astype(str))
+    untrusted = _untrusted_version_ids(versions)
+    versioned_ids = set(versions["event_id"].dropna().astype(str)) - untrusted
     eids = ev["event_id"].astype(str)
     _plain_kterm_loop(
         ev.loc[~eids.isin(versioned_ids)],
@@ -240,11 +244,12 @@ ETAS_MLE_MAX_EVENTS = 4000
 
 
 def _even_subsample(ev: pd.DataFrame, max_events: int) -> tuple[pd.DataFrame, float]:
-    """Keep the full window. Independent thinning: μ_obs = πμ, k_obs = πk."""
+    """Uniform seeded random thinning. Under independent thinning pi: mu_obs = pi * mu, k_obs ~= k."""
     n = len(ev)
     if n <= max_events:
         return ev, 1.0
-    idx = np.unique(np.rint(np.linspace(0, n - 1, max_events)).astype(int))
+    rng = np.random.default_rng(0)
+    idx = np.sort(rng.choice(n, size=max_events, replace=False))
     keep = ev.iloc[idx].copy()
     return keep, float(len(keep) / n)
 
@@ -290,8 +295,8 @@ def fit_etas(
     t = _times_days(ev["observed_at"], origin)
     mag = pd.to_numeric(ev["magnitude"], errors="coerce").to_numpy(dtype=float)
     mu_obs = float(mu_full * pi)
-    # x = log k, α, log c, p — μ stays locked on the thinned catalog
-    seed = np.array([np.log(max(0.04 * pi, 1e-6)), 1.1, np.log(0.02), 1.12])
+    # x = log k, alpha, log c, p — parent/offspring thinning cancels in k_thinned ~= k_true.
+    seed = np.array([np.log(0.04), 1.1, np.log(0.02), 1.12])
     bounds = [(-12.0, 1.6), (0.2, 3.0), (-9.0, 0.7), (1.01, 2.2)]
 
     def nll(x: np.ndarray) -> float:
@@ -310,19 +315,28 @@ def fit_etas(
         x = res.x if res.success or np.isfinite(res.fun) else seed
     except Exception:
         x = seed
-    scale = 1.0 / max(pi, 1e-12)
     print(
         f"etas MLE window {n_full} events, kept {len(ev)}, pi={pi:.4f}, "
         f"duration={duration:.1f}d, mu_locked={mu_full:.3f}"
     )
     return EtasParams(
         mu=mu_full,
-        k=float(np.exp(x[0]) * scale),
+        k=float(np.exp(x[0])),
         alpha=float(x[1]),
         c=float(np.exp(x[2])),
         p=float(x[3]),
         m0=m0,
     ).clip()
+
+
+def save_etas_v2(params: EtasParams, root: Path | None = None) -> Path:
+    """Save refitted ETAS parameters to etas_v2.json without overwriting frozen etas.json."""
+    from eqpred.paths import model_dir
+    from eqpred.safe_io import write_json
+
+    dest = model_dir(root) / "etas_v2.json"
+    write_json(dest, params_to_dict(params))
+    return dest
 
 
 def params_to_dict(params: EtasParams) -> dict:

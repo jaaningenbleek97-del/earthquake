@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
 
@@ -38,6 +38,7 @@ from eqpred.ingest.intermagnet import pull_intermagnet
 from eqpred.ingest.tec import pull_tec
 from eqpred.ingest.wilcox import pull_wilcox
 from eqpred.paths import raw_dir
+from eqpred.stamp import utc_ts
 
 WAVE1_SOURCES = (
     "usgs.comcat",
@@ -218,7 +219,6 @@ def ingest_wave1(
         if pulled_ok:
             import json
             from eqpred.records import iso
-            from eqpred.stamp import utc_ts
 
             now_utc = datetime.now(timezone.utc)
             through = min(utc_ts(end).to_pydatetime(), now_utc)
@@ -243,8 +243,10 @@ def ingest_wave1(
         else:
             existing = normalize_version_frame(try_latest_raw("usgs.comcat.versions", root))
             event_ids = ids_in_window(catalog, start, end, floor, regions=boxes)
+            recent_cut = utc_ts(end) - timedelta(days=30)
+            recent_ids = set(ids_in_window(catalog, recent_cut, end, floor, regions=boxes))
             have = set(existing["event_id"].astype(str)) if not existing.empty and "event_id" in existing.columns else set()
-            todo = [eid for eid in event_ids if eid not in have]
+            todo = [eid for eid in event_ids if (eid not in have) or (eid in recent_ids)]
             print(f"  {len(event_ids)} catalog events, {len(todo)} missing versions")
             try:
                 incoming_ver = normalize_version_frame(pull_versions(todo, run_id))

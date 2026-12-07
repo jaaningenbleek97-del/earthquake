@@ -101,7 +101,7 @@ def parse_donki_flags(rows: list[Any], column: str, time_keys: tuple[str, ...]) 
     return frame.groupby("observed_at", as_index=False)[column].max()
 
 
-def _safe_list(kind: str, start: datetime, end: datetime) -> list[Any]:
+def _safe_list(kind: str, start: datetime, end: datetime) -> list[Any] | None:
     url = (
         f"{BASE}/{kind}?startDate={start.date().isoformat()}&endDate={end.date().isoformat()}"
     )
@@ -109,7 +109,7 @@ def _safe_list(kind: str, start: datetime, end: datetime) -> list[Any]:
         payload = fetch_json(url, timeout=30)
     except Exception as exc:  # noqa: BLE001 — keep the other event types
         print(f"  nasa.donki skip {kind}: {exc}")
-        return []
+        return None
     return payload if isinstance(payload, list) else []
 
 
@@ -180,15 +180,23 @@ def _hold_flags(daily: pd.DataFrame, start: datetime, end: datetime) -> pd.DataF
 
 def pull_donki(start: datetime, end: datetime, ingest_run_id: str) -> pd.DataFrame:
     parts: list[pd.DataFrame] = []
+    ok_calls = 0
     for lo, hi in _year_chunks(start, end):
         print(f"  nasa.donki {lo.date()} -> {hi.date()}", flush=True)
-        flares = parse_donki_flares(_safe_list("FLR", lo, hi))
-        hss = parse_donki_flags(_safe_list("HSS", lo, hi), "hss_flag", ("eventTime", "startTime", "peakTime"))
-        sep = parse_donki_flags(_safe_list("SEP", lo, hi), "sep_flag", ("eventTime", "startTime", "peakTime"))
-        ips = parse_donki_flags(_safe_list("IPS", lo, hi), "ips_flag", ("eventTime", "startTime", "peakTime"))
+        raw_flr = _safe_list("FLR", lo, hi)
+        raw_hss = _safe_list("HSS", lo, hi)
+        raw_sep = _safe_list("SEP", lo, hi)
+        raw_ips = _safe_list("IPS", lo, hi)
+        ok_calls += sum(raw is not None for raw in (raw_flr, raw_hss, raw_sep, raw_ips))
+        flares = parse_donki_flares(raw_flr or [])
+        hss = parse_donki_flags(raw_hss or [], "hss_flag", ("eventTime", "startTime", "peakTime"))
+        sep = parse_donki_flags(raw_sep or [], "sep_flag", ("eventTime", "startTime", "peakTime"))
+        ips = parse_donki_flags(raw_ips or [], "ips_flag", ("eventTime", "startTime", "peakTime"))
         year = _merge_days([f for f in (flares, hss, sep, ips) if not f.empty])
         if not year.empty:
             parts.append(year)
+    if ok_calls == 0:
+        return pd.DataFrame()
     daily = pd.concat(parts, ignore_index=True) if parts else pd.DataFrame()
     if not daily.empty:
         daily = daily.groupby("observed_at", as_index=False).max()

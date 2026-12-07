@@ -27,6 +27,14 @@
       "type": "string",
       "format": "date-time"
     },
+    "written_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "card_kind": {
+      "type": "string",
+      "enum": ["prospective", "retrospective"]
+    },
     "valid_from": {
       "type": "string",
       "format": "date-time"

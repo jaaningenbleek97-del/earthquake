@@ -113,7 +113,9 @@ def attach_circus_sidecar(report: dict[str, Any], root: Path | None = None) -> b
         "regions": report.get("regions"),
         "scanned_at": report.get("scanned_at"),
     }
-    path.write_text(json.dumps(pack, indent=2, default=str), encoding="utf-8")
+    from eqpred.safe_io import write_json
+
+    write_json(path, pack, default=str)
     return True
 
 

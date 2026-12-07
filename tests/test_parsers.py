@@ -224,9 +224,9 @@ def test_parse_eop_finals():
         "271031 61709.00\n"
     )
     frame = parse_eop_finals(text)
-    assert list(frame["observed_at"].str[:10]) == ["2026-01-05", "2026-09-30"]
+    assert list(frame["observed_at"].str[:10]) == ["2026-01-05"]
     assert abs(frame.iloc[0]["eop_pmx_arcsec"] - 0.105577) < 1e-6
-    assert abs(frame.iloc[1]["eop_pmy_arcsec"] - 0.324278) < 1e-6
+    assert abs(frame.iloc[0]["eop_pmy_arcsec"] - 0.335516) < 1e-6
 
 
 def test_parse_lisird_csv():

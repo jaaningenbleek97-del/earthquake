@@ -215,6 +215,9 @@ def test_saved_call_rows_grades_v2_entries_with_label_v2(tmp_path):
 
     pack = saved_call_rows(quakes, tmp_path)
     by_mid = {r["model_id"]: r for r in pack["rows"]}
-    assert by_mid["card.7d"]["status"] == "hit"
+    assert by_mid["card.7d"]["hit_first_shock_v1"] is True
+    assert by_mid["card.7d"]["hit_first_shock_v2"] is False
+    assert by_mid["card.7d"]["status"] == "miss"
+    assert by_mid["v2.7d"]["hit_first_shock_v2"] is False
     assert by_mid["v2.7d"]["status"] == "miss"
     assert by_mid["v2.7d"]["model"] == "Clean v2 (7-day)"

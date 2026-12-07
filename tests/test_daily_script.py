@@ -26,20 +26,30 @@ elseif ($step -eq "watchdog" -and -not (Test-Path (Join-Path $PSScriptRoot "refr
 else { $global:LASTEXITCODE = 0 }
 if ($step -eq "ingest") { New-Item -ItemType File -Force (Join-Path $PSScriptRoot "refreshed") | Out-Null }
 ''', encoding="utf-8")
-    for script_name in ("daily_cards.ps1", "score_closed.ps1"):
+    for script_name in ("daily_cards.ps1", "score_closed.ps1", "weekly_refresh.ps1"):
         source = (Path(__file__).parents[1] / "scripts" / script_name).read_text(encoding="utf-8")
         source = source.replace('$eqpred = Join-Path $repo ".venv\\Scripts\\eqpred.exe"', '$eqpred = Join-Path $repo "fake.ps1"')
         (scripts / script_name).write_text(source, encoding="utf-8")
 
-    def run(script_name="daily_cards.ps1", fresh=False, refresh=True, predict_exit=7, score_exit=0):
+    def run(
+        script_name="daily_cards.ps1",
+        fresh=False,
+        refresh=True,
+        predict_exit=7,
+        score_exit=0,
+        archive_exit=0,
+        ingest_exit=0,
+    ):
         calls_file = tmp_path / "calls.txt"
         calls_file.unlink(missing_ok=True)
         (tmp_path / "refreshed").unlink(missing_ok=True)
         fake_source = '''$step = "$($args[0])"
 $wave = if ($args.Count -ge 3 -and $args[1] -eq "--wave") { ":$($args[2])" } else { "" }
-"$step$wave" | Out-File -Append -Encoding utf8 (Join-Path $PSScriptRoot "calls.txt")
+"$step$wave|$($args -join ' ')" | Out-File -Append -Encoding utf8 (Join-Path $PSScriptRoot "calls.txt")
 if ($step -eq "predict") { $global:LASTEXITCODE = __PREDICT_EXIT__ }
 elseif ($step -eq "score") { $global:LASTEXITCODE = __SCORE_EXIT__ }
+elseif ($step -eq "archive-forecasts") { $global:LASTEXITCODE = __ARCHIVE_EXIT__ }
+elseif ($step -eq "ingest") { $global:LASTEXITCODE = __INGEST_EXIT__ }
 elseif ($step -eq "watchdog" -and -not (Test-Path (Join-Path $PSScriptRoot "refreshed"))) { $global:LASTEXITCODE = 2 }
 else { $global:LASTEXITCODE = 0 }
 if (__REFRESH_COND__) { New-Item -ItemType File -Force (Join-Path $PSScriptRoot "refreshed") | Out-Null }
@@ -47,6 +57,8 @@ if (__REFRESH_COND__) { New-Item -ItemType File -Force (Join-Path $PSScriptRoot 
         fake_source = (
             fake_source.replace("__PREDICT_EXIT__", str(predict_exit))
             .replace("__SCORE_EXIT__", str(score_exit))
+            .replace("__ARCHIVE_EXIT__", str(archive_exit))
+            .replace("__INGEST_EXIT__", str(ingest_exit))
             .replace("__REFRESH_COND__", '$step -eq "ingest"' if refresh else "$false")
         )
         fake.write_text(fake_source, encoding="utf-8")
@@ -54,9 +66,11 @@ if (__REFRESH_COND__) { New-Item -ItemType File -Force (Join-Path $PSScriptRoot 
             (tmp_path / "refreshed").touch()
         target = scripts / script_name
         proc = subprocess.run([shell, "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", str(target)], capture_output=True, text=True)
-        calls = calls_file.read_text(encoding="utf-8-sig").splitlines() if calls_file.exists() else []
+        raw_calls = calls_file.read_text(encoding="utf-8-sig").splitlines() if calls_file.exists() else []
+        calls = [line.split("|", 1)[0] for line in raw_calls]
         return proc, calls
 
+    run.tmp_path = tmp_path
     return run
 
 
@@ -87,6 +101,8 @@ def test_daily_returns_success_only_after_issuing_and_scoring(daily_runner):
         "mainshock",
         "mainshock-v2",
         "predict",
+        "build-strategy-signals",
+        "issue-strategy-cards",
         "archive-forecasts",
         "score",
     ]
@@ -100,6 +116,24 @@ def test_score_closed_refreshes_catalogs_and_scores(daily_runner):
 
     proc_fail, _ = daily_runner(script_name="score_closed.ps1", score_exit=3)
     assert proc_fail.returncode == 1
+
+    proc_ingest_fail, _ = daily_runner(script_name="score_closed.ps1", ingest_exit=4)
+    assert proc_ingest_fail.returncode == 1
+
+
+def test_daily_and_weekly_propagate_archive_and_score_failures_and_pass_through(daily_runner):
+    proc_arch, _ = daily_runner(predict_exit=0, archive_exit=5)
+    assert proc_arch.returncode == 1
+
+    proc_weekly, calls_weekly = daily_runner(script_name="weekly_refresh.ps1")
+    assert proc_weekly.returncode == 0
+    assert "features" in calls_weekly
+    raw_lines = (daily_runner.tmp_path / "calls.txt").read_text(encoding="utf-8-sig").splitlines()
+    feat_line = next(line for line in raw_lines if line.startswith("features|"))
+    assert "--through" in feat_line
+
+    proc_weekly_score_fail, _ = daily_runner(script_name="weekly_refresh.ps1", score_exit=6)
+    assert proc_weekly_score_fail.returncode == 1
 
 
 def test_http_fetch_retries_transient_dns_then_succeeds(monkeypatch):

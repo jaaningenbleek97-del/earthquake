@@ -19,15 +19,24 @@ from eqpred.paths import feature_dir
 from eqpred.stamp import merge_daily, parse_utc, utc_ts
 
 
-def _asof_available(frame: pd.DataFrame, days: pd.DatetimeIndex, value_cols: list[str]) -> pd.DataFrame:
-    """Point-in-time: on day T use the latest row with available_at <= T."""
+def _asof_available(
+    frame: pd.DataFrame,
+    days: pd.DatetimeIndex,
+    value_cols: list[str],
+    tolerance: pd.Timedelta | None = pd.Timedelta(days=90),
+) -> pd.DataFrame:
+    """Point-in-time: on day T use the latest row with available_at <= T (bounded by staleness tolerance)."""
     cols = [c for c in value_cols if c in frame.columns]
     empty = pd.DataFrame({"issue_time": days, **{c: np.nan for c in value_cols}})
     if frame.empty or not cols:
         return empty
     work = frame.copy()
     work["available_at"] = parse_utc(work["available_at"])
-    work = work.dropna(subset=["available_at"]).sort_values("available_at")
+    if "observed_at" in work.columns:
+        work["observed_at"] = parse_utc(work["observed_at"])
+        work = work.dropna(subset=["available_at"]).sort_values(["available_at", "observed_at"])
+    else:
+        work = work.dropna(subset=["available_at"]).sort_values("available_at")
     if work.empty:
         return empty
     left = pd.DataFrame({"issue_time": days}).sort_values("issue_time")
@@ -36,6 +45,7 @@ def _asof_available(frame: pd.DataFrame, days: pd.DatetimeIndex, value_cols: lis
         work.rename(columns={"available_at": "issue_time"}),
         on="issue_time",
         direction="backward",
+        tolerance=tolerance,
     )
     keep = ["issue_time", *cols]
     out = merged[keep]
@@ -342,21 +352,21 @@ def _join_wave2(feat: pd.DataFrame, days: pd.DatetimeIndex, root) -> pd.DataFram
     if not grace.empty:
         cols = [c for c in grace.columns if c.startswith("grace_")]
         if cols:
-            aligned = _asof_available(grace, days, cols)
+            aligned = _asof_available(grace, days, cols, tolerance=pd.Timedelta(days=180))
             feat = feat.merge(aligned, on="issue_time", how="left")
 
     so2 = try_latest_raw("cams.so2", root)
     if not so2.empty:
         cols = [c for c in so2.columns if c.startswith("so2_")]
         if cols:
-            aligned = _asof_available(so2, days, cols)
+            aligned = _asof_available(so2, days, cols, tolerance=pd.Timedelta(days=180))
             feat = feat.merge(aligned, on="issue_time", how="left")
 
     sse = try_latest_raw("slowslip.sse", root)
     if not sse.empty:
         cols = [c for c in sse.columns if c.startswith("sse_")]
         if cols:
-            aligned = _asof_available(sse, days, cols)
+            aligned = _asof_available(sse, days, cols, tolerance=pd.Timedelta(days=180))
             feat = feat.merge(aligned, on="issue_time", how="left")
             if "sse_hikurangi" in feat.columns:
                 feat["sse_hikurangi_7d"] = feat["sse_hikurangi"].rolling(7, min_periods=1).max()
@@ -452,7 +462,7 @@ def _nz_gnss_mean(frame: pd.DataFrame) -> pd.DataFrame:
         "east_mm": ("east_mm", "mean"),
         "north_mm": ("north_mm", "mean"),
         "vert_mm": ("vert_mm", "mean"),
-        "available_at": ("available_at", "min"),
+        "available_at": ("available_at", "max"),
     }
     agg = {name: spec for name, spec in cols.items() if spec[0] in work.columns}
     daily = (
@@ -582,7 +592,7 @@ def _join_wells(feat: pd.DataFrame, days: pd.DatetimeIndex, root) -> pd.DataFram
             nz_daily = (
                 nz.assign(_day=parse_utc(nz["observed_at"]).dt.floor("D"))
                 .groupby("_day", as_index=False)
-                .agg(well_nz_d1_m=("well_d1_m", "median"), available_at=("available_at", "min"))
+                .agg(well_nz_d1_m=("well_d1_m", "median"), available_at=("available_at", "max"))
                 .rename(columns={"_day": "observed_at"})
             )
             nz_daily["observed_at"] = pd.to_datetime(nz_daily["observed_at"], utc=True).dt.strftime(
@@ -590,7 +600,7 @@ def _join_wells(feat: pd.DataFrame, days: pd.DatetimeIndex, root) -> pd.DataFram
             )
             feat = feat.merge(_asof_available(nz_daily, days, ["well_nz_d1_m"]), on="issue_time", how="left")
     named = {col: (col, "median") for col in value_cols}
-    named["available_at"] = ("available_at", "min")
+    named["available_at"] = ("available_at", "max")
     mean = (
         work.assign(_day=parse_utc(work["observed_at"]).dt.floor("D"))
         .groupby("_day", as_index=False)
@@ -747,7 +757,7 @@ def _join_dart(feat: pd.DataFrame, days: pd.DatetimeIndex, root) -> pd.DataFrame
             nz_daily = (
                 nz.assign(_day=parse_utc(nz["observed_at"]).dt.floor("D"))
                 .groupby("_day", as_index=False)
-                .agg(dart_nz_m=("dart_height_m", "mean"), available_at=("available_at", "min"))
+                .agg(dart_nz_m=("dart_height_m", "mean"), available_at=("available_at", "max"))
                 .rename(columns={"_day": "observed_at"})
             )
             nz_daily["observed_at"] = pd.to_datetime(nz_daily["observed_at"], utc=True).dt.strftime(
@@ -757,7 +767,7 @@ def _join_dart(feat: pd.DataFrame, days: pd.DatetimeIndex, root) -> pd.DataFrame
         named = {}
         for col in value_cols:
             named[col] = (col, "min" if col == "dart_d1_m" else ("max" if col == "dart_range_m" else "mean"))
-        named["available_at"] = ("available_at", "min")
+        named["available_at"] = ("available_at", "max")
         mean = (
             work.assign(_day=parse_utc(work["observed_at"]).dt.floor("D"))
             .groupby("_day", as_index=False)
@@ -802,7 +812,7 @@ def yesterday_frame(frame: pd.DataFrame, issue: pd.Series, columns: list[str]) -
     work = work.dropna(subset=["observed_at", "available_at"])
     work["issue_time"] = _utc_day(work["observed_at"]) + pd.Timedelta(days=1)
     # Embargo: the issue morning must already have the reading in hand.
-    work = work[work["available_at"] <= work["issue_time"]]
+    work = work[work["available_at"] <= work["issue_time"]].sort_values(["issue_time", "available_at", "observed_at"])
     cols = [c for c in columns if c in work.columns]
     if not cols or work.empty:
         return empty

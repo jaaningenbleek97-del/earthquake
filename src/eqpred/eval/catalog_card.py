@@ -240,8 +240,9 @@ def score_region(
     rate = daily_background_and_cluster(local, days, fitted, max_age_days=1825)
     combined = rate + 0.25 * _bounded_eepas(local, days, source_floor)
     cover = covering_magnitude(np.floor(day_index).astype(int), mag, len(days))
-    cut = int(np.searchsorted(days, pd.Timestamp(train_end, tz="UTC"), side="right"))
-    b = fit_b_value(mag[day_index < cut], M0)
+    cut_ts = pd.Timestamp(train_end, tz="UTC")
+    obs_times = parse_utc(local["observed_at"])
+    b = fit_b_value(mag[obs_times <= cut_ts], source_floor)
     fresh = fresh_daily_rate(combined, cover, target, b, m0=source_floor)
     factor = 1.0
     if region.get("name") == "hikurangi":
@@ -250,7 +251,7 @@ def score_region(
             on = np.isfinite(sse) & (sse > 0.5)
             fresh = np.where(on, fresh * factor, fresh)
     expected = window_expected(fresh, horizon)
-    train_closed = train & np.isfinite(expected) & (days + pd.Timedelta(days=horizon) <= days[-1])
+    train_closed = train & np.isfinite(expected) & (days + pd.Timedelta(days=horizon) <= min(days[-1], cut_ts))
     level = _match_training_rate(expected, hits, train_closed)
     pred = 1.0 - np.exp(-np.clip(expected, 0.0, None) * level)
     pred = np.clip(pred, 1e-6, 1.0 - 1e-6)
@@ -300,15 +301,18 @@ def grid_cells(region: dict) -> list[dict]:
     lat_edges = np.linspace(float(region["min_lat"]), float(region["max_lat"]), 3)
     cells = []
     spans = lon_spans(float(region["min_lon"]), float(region["max_lon"]))
+    split = len(spans) > 1
     for lo, hi in spans:
+        side = ("e" if lo >= 0 else "w") if split else ""
+        side_label = (" E" if lo >= 0 else " W") if split else ""
         lon_edges = np.linspace(lo, hi, 3)
         for i in range(2):
             for j in range(2):
                 cells.append(
                     {
                         "kind": "bbox",
-                        "name": f"{region['name']}_{i}{j}",
-                        "label": f"{region['label']} patch {i + 1},{j + 1}",
+                        "name": f"{region['name']}_{side}{i}{j}",
+                        "label": f"{region['label']}{side_label} patch {i + 1},{j + 1}",
                         "min_lat": float(lat_edges[i]),
                         "max_lat": float(lat_edges[i + 1]),
                         "min_lon": float(lon_edges[j]),

@@ -30,7 +30,23 @@ MANIFEST = RAW_DIR / "_manifest.jsonl"
 def _recs() -> list[dict]:
     if not MANIFEST.exists():
         return []
-    return [json.loads(line) for line in MANIFEST.read_text(encoding="utf-8").splitlines()]
+    raw = MANIFEST.read_bytes()
+    ends_with_nl = raw.endswith(b"\n")
+    lines = raw.decode("utf-8").splitlines()
+    out: list[dict] = []
+    n_lines = len(lines)
+    for idx, line in enumerate(lines, start=1):
+        s = line.strip()
+        if not s:
+            continue
+        terminated = (idx < n_lines) or ends_with_nl
+        try:
+            out.append(json.loads(s))
+        except json.JSONDecodeError as exc:
+            if not terminated:
+                continue  # in-flight partial final line while another process is appending
+            raise ValueError(f"malformed JSONL at line {idx}: {exc}") from exc
+    return out
 
 
 def check_integrity() -> int:

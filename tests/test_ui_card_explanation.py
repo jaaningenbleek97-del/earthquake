@@ -33,3 +33,24 @@ def test_latest_live_row_also_replaces_the_stale_narrative():
     assert "experimental estimate" in result["fresh_sentence"]
     assert "shared encoder" not in result["fresh_sentence"]
     assert result["p"] == 0.82
+    assert result["track"] == "working_30d"
+
+
+def test_attach_last_week_preserves_last_week_state():
+    from eqpred.ui.data import _attach_last_week
+
+    card = {"region": "global", "week_state": "beat"}
+    pack = {
+        "last_week": {
+            "week": [
+                {
+                    "region": "global",
+                    "p": 0.2,
+                    "held_to_climatology": True,
+                    "week_state": "rate",
+                }
+            ]
+        }
+    }
+    out = _attach_last_week(card, pack)
+    assert out["last_week_state"] == "rate"

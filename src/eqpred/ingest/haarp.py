@@ -136,7 +136,7 @@ def windows_to_daily(
             {
                 "source": SOURCE,
                 "observed_at": iso(when),
-                "available_at": iso(when),
+                "available_at": iso(when + LATENCY),
                 "license": LICENSE,
                 "haarp_on": 1.0 if hits else 0.0,
                 "haarp_campaigns": "; ".join(dict.fromkeys(hits)),

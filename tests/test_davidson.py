@@ -26,7 +26,9 @@ def test_v2_covers_strong_peak_not_every_wiggle():
     frame = _spf_frame()
     v1 = significant_windows(frame, version="v1")
     v2 = significant_windows(frame, version="v2")
-    assert bool(v2.iloc[80])
+    # Peak at index 79 is confirmed causally at index 81 (no pre-peak lookahead).
+    assert not bool(v2.iloc[70])
+    assert bool(v2.iloc[81])
     assert v2.mean() < v1.mean()
     assert v2.mean() < 0.45
     # Weak bump around day 255 should not turn v2 on by itself.

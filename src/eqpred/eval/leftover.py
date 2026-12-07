@@ -314,7 +314,9 @@ def attach_leftover_sidecar(report: dict[str, Any], root: Path | None = None) ->
         return False
     pack = json.loads(path.read_text(encoding="utf-8"))
     pack["leftover"] = _sidecar_view(report)
-    path.write_text(json.dumps(pack, indent=2, default=str), encoding="utf-8")
+    from eqpred.safe_io import write_json
+
+    write_json(path, pack, default=str)
     return True
 
 

@@ -110,15 +110,36 @@ def _coulomb_marks(ev: dict[str, np.ndarray], start: pd.Timestamp, place: str) -
 
 def _place_catalog(quakes: pd.DataFrame, geonet: pd.DataFrame | None, place: str) -> pd.DataFrame:
     region = REGIONS[place]
+    base_q = quakes.loc[in_bbox(quakes, region)] if region.get("kind") == "bbox" else quakes
     if place in {"hikurangi", "alpine"} and geonet is not None and not geonet.empty:
-        base = pd.concat([quakes, geonet], ignore_index=True)
-        if "event_id" in base.columns:
-            base = base.drop_duplicates(subset=["event_id"], keep="first")
-    else:
-        base = quakes
-    if region.get("kind") != "bbox":
-        return base
-    return base.loc[in_bbox(base, region)]
+        geo = geonet.loc[in_bbox(geonet, region)] if region.get("kind") == "bbox" else geonet
+        if "event_id" in base_q.columns and "event_id" in geo.columns:
+            geo = geo.loc[~geo["event_id"].astype(str).isin(set(base_q["event_id"].astype(str)))]
+        if not base_q.empty and not geo.empty:
+            from eqpred.eval.decluster import haversine_km
+
+            t_q = parse_utc(base_q["observed_at"]).to_numpy(dtype="datetime64[s]").astype(np.int64)
+            m_q = pd.to_numeric(base_q["magnitude"], errors="coerce").to_numpy(dtype=float)
+            lat_q = pd.to_numeric(base_q["lat"], errors="coerce").to_numpy(dtype=float)
+            lon_q = pd.to_numeric(base_q["lon"], errors="coerce").to_numpy(dtype=float)
+            keep_geo = np.ones(len(geo), dtype=bool)
+            t_g = parse_utc(geo["observed_at"]).to_numpy(dtype="datetime64[s]").astype(np.int64)
+            m_g = pd.to_numeric(geo["magnitude"], errors="coerce").to_numpy(dtype=float)
+            lat_g = pd.to_numeric(geo["lat"], errors="coerce").to_numpy(dtype=float)
+            lon_g = pd.to_numeric(geo["lon"], errors="coerce").to_numpy(dtype=float)
+            for idx in range(len(geo)):
+                dt_mask = np.abs(t_q - t_g[idx]) <= 60
+                if not dt_mask.any():
+                    continue
+                dm_mask = np.abs(m_q[dt_mask] - m_g[idx]) <= 0.5
+                if not dm_mask.any():
+                    continue
+                dist = haversine_km(lon_g[idx], lat_g[idx], lon_q[dt_mask][dm_mask], lat_q[dt_mask][dm_mask])
+                if np.any(dist <= 50.0):
+                    keep_geo[idx] = False
+            geo = geo.loc[keep_geo]
+        return pd.concat([base_q, geo], ignore_index=True)
+    return base_q
 
 
 def _bpos_high_vs_low_coulomb(
@@ -211,9 +232,12 @@ def crust_physics_frame(
         # 1. Fault-projected Coulomb LURR & high-Coulomb b-positive drop
         if len(m) >= MIN_TIDE_EVENTS:
             loading, amp = _coulomb_marks(ev, start, place)
-            in_train = t <= train_cut_days
-            med_amp = float(np.median(amp[in_train])) if int(in_train.sum()) >= 40 else float(np.median(amp))
-            high_amp = amp >= med_amp
+            in_train = known <= train_cut_days
+            med_amp = float(np.median(amp[in_train])) if int(in_train.sum()) >= 1 else np.nan
+            if not np.isfinite(med_amp):
+                high_amp = np.zeros(len(amp), dtype=bool)
+            else:
+                high_amp = amp >= med_amp
             benioff_w = 10.0 ** (0.75 * np.clip(m - floor, 0.0, 4.5))
             load_ben = _daily_sum(known, np.where(loading, benioff_w, 0.0), n)
             unload_ben = _daily_sum(known, np.where(loading, 0.0, benioff_w), n)

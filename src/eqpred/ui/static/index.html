@@ -632,6 +632,43 @@
         <p class="hint" id="st-note"></p>
         <div class="table-wrap"><table id="st-out"></table></div>
       </article>
+      <article class="card" id="st-cards-section">
+        <h2>3-Day Strategy Cards (All 144)</h2>
+        <p class="hint" id="sc-note">Every core rule, idea-bench physics signal, standalone model/sensor, and recent research signal issuing a leak-free 3-day chance.</p>
+        <div class="filters">
+          <label>Group
+            <select id="sc-cat">
+              <option value="all" selected>All 144 strategies</option>
+              <option value="core">Core Desk Rules (69)</option>
+              <option value="idea_bench">Idea-Bench Physics (33)</option>
+              <option value="feature_model">Standalone Models & Sensors (26)</option>
+              <option value="recent_research">Recent Research Signals (16)</option>
+            </select>
+          </label>
+          <label>Place
+            <select id="sc-region">
+              <option value="all" selected>All four</option>
+              <option value="global">Earth-wide</option>
+              <option value="hikurangi">Hikurangi</option>
+              <option value="alpine">Alpine Fault</option>
+              <option value="kermadec">Kermadec</option>
+            </select>
+          </label>
+          <label>Sort by
+            <select id="sc-sort">
+              <option value="delta" selected>Largest move vs usual</option>
+              <option value="p">Highest chance</option>
+              <option value="gain">2009+ rehearsal gain</option>
+              <option value="live">Closed live gain</option>
+            </select>
+          </label>
+          <label>Search
+            <input id="sc-search" type="text" placeholder="Filter rule or signal…" />
+          </label>
+          <button type="button" id="sc-issue" class="btn">Issue today’s 3-day cards</button>
+        </div>
+        <div class="table-wrap"><table id="sc-out"></table></div>
+      </article>
       <article class="card">
         <h2>Each card on its own</h2>
         <p class="hint" id="sep-note">Each place and each window length is scored by itself. Marked-up windows have to be the ones that happened. Staying on the usual rate is a tie.</p>

@@ -92,7 +92,7 @@ def _daily_flags(events: pd.DataFrame, start: datetime, end: datetime) -> pd.Dat
                 {
                     "source": SOURCE,
                     "observed_at": iso(day.to_pydatetime()),
-                    "available_at": iso((day + pd.Timedelta(days=1)).to_pydatetime()),
+                    "available_at": iso((day + LATENCY).to_pydatetime()),
                     "license": LICENSE,
                     "cme_count": 0.0,
                     "cme_halo": 0.0,
@@ -104,7 +104,7 @@ def _daily_flags(events: pd.DataFrame, start: datetime, end: datetime) -> pd.Dat
             {
                 "source": SOURCE,
                 "observed_at": iso(day.to_pydatetime()),
-                "available_at": iso((day + pd.Timedelta(days=1)).to_pydatetime()),
+                "available_at": iso((day + LATENCY).to_pydatetime()),
                 "license": LICENSE,
                 "cme_count": float(match["cme_count"].sum()),
                 "cme_halo": float(match["cme_halo"].max()),

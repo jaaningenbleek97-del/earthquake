@@ -39,9 +39,12 @@ def extra_slip(position: np.ndarray, rate_mm_yr: np.ndarray, window: int) -> np.
     rate = np.asarray(rate_mm_yr, dtype=float)
     delta = pos - np.roll(pos, window)
     delta[:window] = np.nan
+    # Offline / frozen stations forward-fill exact values; blank out runs with zero step change.
+    step = pd.Series(pos).diff().abs().rolling(max(int(window), 2), min_periods=max(int(window), 2)).max().to_numpy(dtype=float)
+    stale = np.isfinite(step) & (step == 0.0) & (np.abs(rate) > 1e-6)
     expected = rate * (float(window) / YEAR_DAYS)
     out = delta - expected
-    out[~np.isfinite(rate)] = np.nan
+    out[~np.isfinite(rate) | stale] = np.nan
     return out
 
 
@@ -56,10 +59,35 @@ def gnss_slip_columns(feat: pd.DataFrame, root=None) -> pd.DataFrame:
     return work.merge(extra, on="issue_time", how="left")
 
 
+def _cached_ngl_coords(ngl: pd.DataFrame, midas: pd.DataFrame, root) -> dict[str, tuple[float, float]]:
+    """Read cached NGL station coordinates without making live HTTP calls during feature builds."""
+    import json
+    from eqpred.paths import raw_dir
+
+    coords: dict[str, tuple[float, float]] = {}
+    cache_path = raw_dir(root) / "ngl.stations.json"
+    if cache_path.exists():
+        try:
+            payload = json.loads(cache_path.read_text(encoding="utf-8"))
+            if isinstance(payload, dict):
+                for k, v in payload.items():
+                    if isinstance(v, (list, tuple)) and len(v) == 2:
+                        coords[str(k).upper()] = (float(v[0]), float(v[1]))
+        except Exception:
+            pass
+    for frame in (midas, ngl):
+        if frame is None or frame.empty or "site" not in frame.columns:
+            continue
+        if "lon" in frame.columns and "lat" in frame.columns:
+            sub = frame[["site", "lon", "lat"]].dropna().drop_duplicates("site")
+            for _, row in sub.iterrows():
+                coords.setdefault(str(row["site"]).upper(), (float(row["lon"]), float(row["lat"])))
+    return coords
+
+
 def gnss_slip_frame(days: pd.DatetimeIndex, root=None) -> pd.DataFrame:
     """Columns to add to the daily table. Raw Nevada positions are not copied in."""
     from eqpred.features.build import _asof_available
-    from eqpred.ingest.gnss import ngl_station_coords
 
     days = pd.DatetimeIndex(days)
     n = len(days)
@@ -67,12 +95,12 @@ def gnss_slip_frame(days: pd.DatetimeIndex, root=None) -> pd.DataFrame:
     ngl = try_latest_raw("ngl.gnss", root)
     midas = try_latest_raw("ngl.midas", root)
     rates = _rates(midas, days, root)
-    coords = ngl_station_coords()
+    coords = _cached_ngl_coords(ngl, midas, root)
     positions: dict[str, tuple[np.ndarray, np.ndarray]] = {}
     if not ngl.empty and "site" in ngl.columns:
         for n_site, (site, part) in enumerate(ngl.groupby(ngl["site"].astype(str).str.upper()), start=1):
             slug = str(site).lower()
-            aligned = _asof_available(part, days, ["east_mm", "north_mm"])
+            aligned = _asof_available(part, days, ["east_mm", "north_mm"], tolerance=pd.Timedelta(days=14))
             east = pd.to_numeric(aligned["east_mm"], errors="coerce").to_numpy(dtype=float)
             north = pd.to_numeric(aligned["north_mm"], errors="coerce").to_numpy(dtype=float)
             positions[slug] = (east, north)
@@ -108,7 +136,7 @@ def _rates(midas: pd.DataFrame, days: pd.DatetimeIndex, root) -> dict[str, tuple
     if midas is None or midas.empty or "site" not in midas.columns:
         return found
     for site, part in midas.groupby(midas["site"].astype(str).str.upper()):
-        aligned = _asof_available(part, days, ["east_mm_yr", "north_mm_yr"])
+        aligned = _asof_available(part, days, ["east_mm_yr", "north_mm_yr"], tolerance=None)
         found[str(site)] = (
             pd.to_numeric(aligned["east_mm_yr"], errors="coerce").to_numpy(dtype=float),
             pd.to_numeric(aligned["north_mm_yr"], errors="coerce").to_numpy(dtype=float),
@@ -196,11 +224,11 @@ def _geonet_daily(work: pd.DataFrame, days: pd.DatetimeIndex):
         .agg(
             east_mm=("east_mm", "mean"),
             north_mm=("north_mm", "mean"),
-            available_at=("available_at", "min"),
+            available_at=("available_at", "max"),
         )
         .rename(columns={"_day": "observed_at"})
     )
-    aligned = _asof_available(daily, days, ["east_mm", "north_mm"])
+    aligned = _asof_available(daily, days, ["east_mm", "north_mm"], tolerance=pd.Timedelta(days=14))
     east = pd.to_numeric(aligned["east_mm"], errors="coerce").to_numpy(dtype=float)
     north = pd.to_numeric(aligned["north_mm"], errors="coerce").to_numpy(dtype=float)
     return east, north

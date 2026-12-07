@@ -15,7 +15,7 @@ import math
 import warnings
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 import numpy as np
 import pandas as pd
@@ -414,33 +414,23 @@ SHRINK_FAMILIES = (
     "cosmic",
     "earth",
     "mass",
-    "fresh_catalog",
 )
 SHRINK_PER_FAMILY = 8
 SHRINK_CAP = 32
 SHARED_FAMILIES = (
     *SHRINK_FAMILIES,
-    "slowslip",
     "radio",
     "volcano",
     "dust",
     "combo",
-    "analog",
     "cusp",
     "coulomb",
-    "graph",
     "spf",
-    "migration",
     "other",
     "infrasound",
     "pressure",
     "schumann",
-    "interface",
-    "slab",
-    "mechanism",
     "mantle",
-    "offshore",
-    "rupture",
 )
 ALL_EXPERIMENT_IDS = (
     "fresh_7d",
@@ -869,21 +859,46 @@ def _usable_indices(x: np.ndarray, mask: np.ndarray, min_n: int = 80) -> list[in
     return [int(j) for j in np.flatnonzero(keep)]
 
 
-def _top_columns(x: np.ndarray, y: np.ndarray, names: list[str], k: int = 48) -> list[int]:
-    if x.shape[1] <= k:
-        return list(range(x.shape[1]))
-    filled, _ = _impute(x, x)
-    yf = y.astype(float)
+def _chunked_pearson_scores(
+    fetch_block: Callable[[int, int], np.ndarray],
+    n_cols: int,
+    y: np.ndarray,
+    chunk_size: int = 128,
+) -> np.ndarray | None:
+    """Compute |Pearson r(col, y)| in small column chunks without full-matrix copies."""
+    yf = np.asarray(y, dtype=np.float64)
     yf = yf - float(yf.mean())
     ys = float(yf.std())
     if ys < 1e-12:
+        return None
+    n = float(yf.shape[0])
+    scores = np.zeros(n_cols, dtype=np.float64)
+    for start in range(0, n_cols, chunk_size):
+        stop = min(start + chunk_size, n_cols)
+        block = np.array(fetch_block(start, stop), dtype=np.float64, copy=True)
+        finite = np.isfinite(block)
+        med = np.zeros(stop - start, dtype=np.float64)
+        has_any = finite.any(axis=0)
+        if has_any.any():
+            work = np.where(finite[:, has_any], block[:, has_any], np.nan)
+            raw_med = np.nanmedian(work, axis=0)
+            med[has_any] = np.where(np.isfinite(raw_med), raw_med, 0.0)
+        if not finite.all():
+            block = np.where(finite, block, med)
+        block -= block.mean(axis=0)
+        xs = block.std(axis=0)
+        raw = np.abs(block.T @ yf) / (xs * ys * n + 1e-15)
+        raw = np.where(xs < 1e-12, 0.0, raw)
+        scores[start:stop] = np.where(np.isfinite(raw), raw, 0.0)
+    return scores
+
+
+def _top_columns(x: np.ndarray, y: np.ndarray, names: list[str], k: int = 48) -> list[int]:
+    if x.shape[1] <= k:
+        return list(range(x.shape[1]))
+    scores = _chunked_pearson_scores(lambda s, e: x[:, s:e], x.shape[1], y)
+    if scores is None:
         return list(range(k))
-    xs = filled.std(axis=0)
-    xc = filled - filled.mean(axis=0)
-    n = float(filled.shape[0])
-    scores = np.abs(xc.T @ yf) / (xs * ys * n + 1e-15)
-    scores = np.where(xs < 1e-12, 0.0, scores)
-    scores = np.where(np.isfinite(scores), scores, 0.0)
     order = np.argsort(-scores)
     return [int(i) for i in order[:k]]
 
@@ -1141,11 +1156,71 @@ def shrink_columns(columns: list[str]) -> list[str]:
     return [col for col in columns if driver_family(str(col).split("__lag", 1)[0]) in keep]
 
 
+def _shrunk_unavailable(reason: str) -> dict[str, Any]:
+    """Empty research sidecar. It writes no issued p, so abstaining is honest and harmless."""
+    return {
+        "id": "fresh_shrunk",
+        "mode": "shrunk",
+        "horizon_days": HORIZON_DAYS,
+        "writes_issued_p": False,
+        "available": False,
+        "skipped": reason,
+        "n_features": 0,
+        "cap": SHRINK_CAP,
+        "per_family": SHRINK_PER_FAMILY,
+        "families": list(SHRINK_FAMILIES),
+        "n_beats_climatology": 0,
+        "regions": [],
+        "week": [],
+    }
+
+
+def _shrunk_sidecar(
+    compute: Callable[[], dict[str, Any]],
+    prior: dict[str, Any] | None = None,
+    reuse_sidecars: bool = False,
+) -> dict[str, Any]:
+    """Optional research block: reuse a prior copy, and never let it block card issuance.
+
+    The wide shrunk design is ~15k float64 series; ranking it needs several GiB and has
+    already aborted daily cards (F-01). Reuse keeps the prior rows and their own timestamp,
+    so a daily run never pretends the block was recomputed today.
+    """
+    if reuse_sidecars:
+        old = (prior or {}).get("shrunk")
+        # A prior skip is also a valid record: retrying a known OOM every morning would
+        # just thrash the same GiBs. Offline research runs (reuse_sidecars=False) still retry.
+        if isinstance(old, dict) and (old.get("regions") or old.get("available") is False):
+            out = dict(old)
+            out["reused"] = True
+            out["computed_at"] = old.get("computed_at") or (prior or {}).get("scanned_at")
+            return out
+    try:
+        return compute()
+    except MemoryError:
+        gc.collect()
+        print(
+            "fresh-shock shrink skipped: not enough memory for the optional research sidecar",
+            flush=True,
+        )
+        return _shrunk_unavailable("memory")
+
+
 def _pool_top(raw_x: np.ndarray, y: np.ndarray, mask: np.ndarray, pool: list[int], k: int) -> list[int]:
     if not pool:
         return []
-    local = _top_columns(raw_x[np.ix_(mask, pool)], y[mask], [str(i) for i in pool], k)
-    return [pool[i] for i in local]
+    if len(pool) <= k:
+        return list(pool)
+    row_idx = np.flatnonzero(mask)
+    scores = _chunked_pearson_scores(
+        lambda s, e: raw_x[np.ix_(row_idx, pool[s:e])],
+        len(pool),
+        y[row_idx],
+    )
+    if scores is None:
+        return [pool[i] for i in range(k)]
+    order = np.argsort(-scores)
+    return [pool[int(i)] for i in order[:k]]
 
 
 def _local_pool(names: list[str], region_id: str, usable: list[int]) -> list[int]:
@@ -1728,6 +1803,8 @@ def _promoted_leftover_score(
 
         val_ok = _beats(val_mask)
         sealed_ok = _beats(sealed)
+        if not val_ok:
+            continue
         print(
             f"fresh-shock leftover {region_id} M{mag:g} "
             f"val_skill={val_ok} sealed_skill={sealed_ok} in issued stack",
@@ -1989,6 +2066,7 @@ def _fit_shared_stack(
     root: Path | None = None,
     sit_out: bool = False,
     targets: tuple[tuple[str, float], ...] | None = None,
+    include_catalog_signals: bool = False,
 ) -> tuple[dict[str, np.ndarray], dict[str, str], list[str], dict[str, list[dict[str, Any]]]]:
     """One encoder on every non-empty family, then each box is lifted onto its rolling rate.
 
@@ -2009,7 +2087,10 @@ def _fit_shared_stack(
     before = len(stack_names)
     stack, stack_names = _drop_copy_columns(stack, stack_names, fit0)
     added = 0
-    for name, col in extras + _useful_mainshock_signals(catalog, days, root):
+    extra_signals = list(extras)
+    if include_catalog_signals:
+        extra_signals.extend(_useful_mainshock_signals(catalog, days, root))
+    for name, col in extra_signals:
         before_n = len(stack_names)
         stack, stack_names = _append_column(stack, stack_names, name, col)
         added += len(stack_names) - before_n
@@ -2177,13 +2258,13 @@ def _region_mainshock(
                 )
         except ValueError:
             return None
-        p_hat = _calibrate_to_roll(np.asarray(p_hat, dtype=float), roll, cal)
+        p_hat = np.clip(np.asarray(p_hat, dtype=float), 1e-6, 1.0 - 1e-6)
         independent_p = p_hat
         independent_recipe = recipe
         issued_from = "independent"
     p_pooled = None
     if pooled_p is not None and len(pooled_p) == len(p_hat):
-        p_pooled = _calibrate_to_roll(np.asarray(pooled_p, dtype=float), roll, cal)
+        p_pooled = np.clip(np.asarray(pooled_p, dtype=float), 1e-6, 1.0 - 1e-6)
     p_shrunk = None
     shrink_recipe = None
     if allow_tournament and picker == "wide" and issued_from != "shared":
@@ -2199,7 +2280,7 @@ def _region_mainshock(
                 horizon=horizon,
                 hunt_cols=hunt_cols,
             )
-            p_shrunk = _calibrate_to_roll(np.asarray(raw_s, dtype=float), roll, cal)
+            p_shrunk = np.clip(np.asarray(raw_s, dtype=float), 1e-6, 1.0 - 1e-6)
         except ValueError:
             p_shrunk = None
         p_hat, issued_from, recipe = _apply_tournament(
@@ -2926,14 +3007,31 @@ def _english_locked(pack: dict[str, Any]) -> str:
 
 
 def _english_shrunk(pack: dict[str, Any]) -> str:
+    if pack.get("available") is False:
+        text = (
+            "The shrunk research sidecar was skipped on this run "
+            f"({pack.get('skipped') or 'no reading'}). It does not write issued p, "
+            "so the cards themselves are unchanged."
+        )
+        if pack.get("reused"):
+            text = (
+                "The shrunk research sidecar is skipped "
+                f"({pack.get('skipped') or 'no reading'}); today's run carried the placeholder "
+                f"from {pack.get('computed_at') or 'an earlier run'} instead of retrying it. "
+                "It does not write issued p, so the cards themselves are unchanged."
+            )
+        return text
     n_feat = pack.get("n_features") or 0
     n = int(pack.get("n_beats_climatology") or 0)
     cap = pack.get("cap") or SHRINK_CAP
-    return (
+    text = (
         f"Shrunk model looked at {n_feat} series (one family at a time, at most {cap} columns) "
         f"and beat a constant guess on {n} issued box(es). "
         "This is a sibling of the wide issued model. It does not write issued p."
     )
+    if pack.get("reused"):
+        text += f" These rows were reused from the last full run ({pack.get('computed_at') or 'earlier'}), not recomputed today."
+    return text
 
 
 def _english_method(pack: dict[str, Any]) -> str:
@@ -3642,29 +3740,32 @@ def run_mainshock(
             "regions": last_regions,
             "week": last_week_rows,
         }
-    shrink_cols = shrink_columns(columns)
-    shrink_design = _design(feat, shrink_cols, ISSUED_LAGS)
-    shrink_regions, shrink_week = _collect(
-        HORIZON_DAYS,
-        quiet=False,
-        used_design=shrink_design,
-        used_columns=shrink_cols,
-        mode="shrunk",
-        picker="shrunk",
-    )
-    shrunk = {
-        "id": "fresh_shrunk",
-        "mode": "shrunk",
-        "horizon_days": HORIZON_DAYS,
-        "writes_issued_p": False,
-        "n_features": int(shrink_design[0].shape[1]),
-        "cap": SHRINK_CAP,
-        "per_family": SHRINK_PER_FAMILY,
-        "families": list(SHRINK_FAMILIES),
-        "n_beats_climatology": 0,
-        "regions": shrink_regions,
-        "week": shrink_week,
-    }
+    def _compute_shrunk() -> dict[str, Any]:
+        shrink_cols = shrink_columns(columns)
+        shrink_design = _design(feat, shrink_cols, ISSUED_LAGS)
+        shrink_regions, shrink_week = _collect(
+            HORIZON_DAYS,
+            quiet=False,
+            used_design=shrink_design,
+            used_columns=shrink_cols,
+            mode="shrunk",
+            picker="shrunk",
+        )
+        return {
+            "id": "fresh_shrunk",
+            "mode": "shrunk",
+            "horizon_days": HORIZON_DAYS,
+            "writes_issued_p": False,
+            "n_features": int(shrink_design[0].shape[1]),
+            "cap": SHRINK_CAP,
+            "per_family": SHRINK_PER_FAMILY,
+            "families": list(SHRINK_FAMILIES),
+            "n_beats_climatology": 0,
+            "regions": shrink_regions,
+            "week": shrink_week,
+        }
+
+    shrunk = _shrunk_sidecar(_compute_shrunk, prior=prior, reuse_sidecars=reuse_sidecars)
     alpine_sequence = _alpine_sequence_sidecar(
         feat=feat,
         catalog=catalog,

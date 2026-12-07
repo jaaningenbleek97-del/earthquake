@@ -100,7 +100,7 @@ def main(argv: list[str] | None = None) -> int:
     hunt.add_argument("--holdout-start", default="2019-01-01")
     hunt.add_argument(
         "--fresh",
-        action="store_true",
+        action=argparse.BooleanOptionalAction,
         default=True,
         help="Hunt vs a first large quake after aftershock swarms are stripped (default)",
     )
@@ -177,6 +177,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     csep.add_argument("--train-end", default="2018-12-31")
     csep.add_argument("--holdout-start", default="2019-01-01")
+    csep.add_argument("--refresh", action="store_true", help="Recompute CSEP instead of serving cached csep.json")
 
     foreshock = sub.add_parser(
         "foreshock",
@@ -269,6 +270,22 @@ def main(argv: list[str] | None = None) -> int:
     )
     archive.add_argument("--horizons", default="3,7,30")
 
+    sigs = sub.add_parser(
+        "build-strategy-signals",
+        help="Build causal daily signal arrays for all idea/sensor/research strategies",
+    )
+    sigs.add_argument("--tape", default="strategy_tape_2008_v2")
+    sigs.add_argument("--force", action="store_true", help="Rebuild even if cached signals match the tape")
+
+    scards = sub.add_parser(
+        "issue-strategy-cards",
+        help="Issue dated Strategy Desk cards (default 3-day) for all 144 strategies",
+    )
+    scards.add_argument("--horizon", type=int, default=3)
+    scards.add_argument("--only", default=None, help="comma-separated strategy IDs")
+    scards.add_argument("--tape", default="strategy_tape_2008_v2")
+    scards.add_argument("--issue-day", default=None)
+
     sub.add_parser(
         "separate-scores",
         help="Score each saved strategy on its own place and window length; no issued p",
@@ -314,7 +331,10 @@ def main(argv: list[str] | None = None) -> int:
         elif args.wave == "catalogs" and only is None:
             written.update(ingest_catalogs(_ts(args.start), _ts(args.end), minmag=args.minmag))
         else:
-            if args.wave in {"1", "daily", "catalogs", "all"} and (only is None or only in WAVE1_SOURCES):
+            wave = args.wave
+            if only is not None and wave == "1" and only not in WAVE1_SOURCES:
+                wave = "all"
+            if wave in {"1", "daily", "catalogs", "all"} and (only is None or only in WAVE1_SOURCES):
                 written.update(
                     ingest_wave1(
                         _ts(args.start),
@@ -324,11 +344,11 @@ def main(argv: list[str] | None = None) -> int:
                         issued_boxes=args.issued_boxes,
                     )
                 )
-            if args.wave in {"2", "daily", "catalogs", "all"} and (only is None or only in WAVE2_SOURCES):
+            if wave in {"2", "daily", "catalogs", "all"} and (only is None or only in WAVE2_SOURCES):
                 written.update(ingest_wave2(_ts(args.start), _ts(args.end), only=only))
-            if args.wave in {"3", "daily", "catalogs", "all"} and (only is None or only in WAVE3_SOURCES):
+            if wave in {"3", "daily", "catalogs", "all"} and (only is None or only in WAVE3_SOURCES):
                 written.update(ingest_wave3(_ts(args.start), _ts(args.end), only=only))
-            if args.wave in {"4", "daily", "all"} and (only is None or only in WAVE4_SOURCES):
+            if wave in {"4", "daily", "all"} and (only is None or only in WAVE4_SOURCES):
                 written.update(ingest_wave4(_ts(args.start), _ts(args.end), only=only))
         if only and not written:
             print(f"ingest wrote nothing for {only}")
@@ -464,12 +484,14 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "score":
         from eqpred.eval.saved_strategies import score_saved
         from eqpred.eval.score import score_predictions, summarize_ledger
+        from eqpred.eval.strategy_cards import score_strategy_cards
         from eqpred.eval.vote_freeze import score_saved_calls
 
         ledger = score_predictions()
         summary = summarize_ledger(ledger)
         saved_calls = score_saved_calls()
         saved_strategies = score_saved()
+        strat_cards_score = score_strategy_cards()
         summary["saved_calls"] = {
             "n": saved_calls["n"],
             "n_closed": saved_calls["n_closed"],
@@ -480,6 +502,12 @@ def main(argv: list[str] | None = None) -> int:
         }
         summary["saved_strategy_cards"] = {
             "n_cards": len(saved_strategies.get("cards") or []),
+        }
+        summary["strategy_cards"] = {
+            "n": strat_cards_score["n"],
+            "n_closed": strat_cards_score["n_closed"],
+            "n_waiting": strat_cards_score["n_waiting"],
+            "n_hits": strat_cards_score["n_hits"],
         }
         print(json.dumps(summary, indent=2, default=str))
         return 0
@@ -544,7 +572,7 @@ def main(argv: list[str] | None = None) -> int:
         report = run_hunt(
             train_end=args.train_end,
             holdout_start=args.holdout_start,
-            fresh=not args.etas_residual,
+            fresh=bool(args.fresh and not args.etas_residual),
             sequence=args.sequence,
             quiet_slice=args.quiet_slice,
         )
@@ -799,7 +827,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "csep":
         from eqpred.eval.csep import load_csep, run_csep
 
-        existing = load_csep()
+        existing = None if args.refresh else load_csep()
         if existing and existing.get("boxes"):
             report = existing
         else:
@@ -1180,6 +1208,38 @@ def main(argv: list[str] | None = None) -> int:
         saved = archive_desk_forecasts(horizons=horizons)
         n = sum(int(row.get("n_forecasts") or 0) for row in saved)
         print(f"saved {n} rehearsal forecasts across {len(saved)} runs")
+        return 0
+
+    if args.cmd == "build-strategy-signals":
+        from eqpred.eval.strategy_signals import build_strategy_signals
+
+        out = build_strategy_signals(tape_name=args.tape, force=args.force)
+        print(f"wrote {out}")
+        return 0
+
+    if args.cmd == "issue-strategy-cards":
+        from eqpred.eval.strategy_cards import issue_strategy_cards
+
+        only = [part.strip() for part in str(args.only).split(",") if part.strip()] if args.only else None
+        payload = issue_strategy_cards(
+            horizon=args.horizon,
+            strategies=only,
+            tape_name=args.tape,
+            issue_day=args.issue_day,
+        )
+        print(
+            json.dumps(
+                {
+                    "issue_day": payload["issue_day"],
+                    "horizon_days": payload["horizon_days"],
+                    "n_strategies": payload["n_strategies"],
+                    "n_cards": payload["n_cards"],
+                    "n_appended": payload["n_appended"],
+                    "tape": payload["tape"],
+                },
+                indent=2,
+            )
+        )
         return 0
 
     if args.cmd == "serve":

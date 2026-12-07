@@ -249,8 +249,8 @@ def _fit_family_nudge(
     """Select statistically significant columns in `fit_mask` and verify one-sided z on `val_mask`."""
     if z_mat.shape[1] == 0:
         return None
-    stride = max(1, min(horizon, 7))
-    fit_stride = week_mask(fit_mask, stride=stride, min_keep=40, fallback=True)
+    stride = max(1, int(horizon))
+    fit_stride = week_mask(fit_mask, stride=stride, min_keep=40, fallback=False)
     ok_fit = fit_stride & np.isfinite(y) & np.isfinite(roll)
     n_fit = int(ok_fit.sum())
     if n_fit < 40:
@@ -306,7 +306,7 @@ def _fit_family_nudge(
 
     # Purged validation one-sided confirmation test: z_val >= MIN_VAL_Z in the fit direction.
     if val_mask.any():
-        val_stride = week_mask(val_mask, stride=stride, min_keep=25, fallback=True)
+        val_stride = week_mask(val_mask, stride=stride, min_keep=25, fallback=False)
         ok_val = val_stride & np.isfinite(y) & np.isfinite(roll)
         n_val = int(ok_val.sum())
         if n_val >= 25:
@@ -388,7 +388,7 @@ def fit_box_v2(
         if res is not None:
             fitted_families[fam] = res
 
-    val_eval = week_mask(val_mask, stride=max(1, min(horizon, 7)), min_keep=25, fallback=True)
+    val_eval = week_mask(val_mask, stride=max(1, int(horizon)), min_keep=25, fallback=False)
     best_mode = "stay_usual"
     best_shrink = 0.0
     best_p = base_p.copy()
@@ -631,13 +631,16 @@ def run_mainshock_v2(
 
         n_active = sum(1 for r in box_rows if r["shrink"] > 0.0)
         n_beats_usual = sum(1 for r in box_rows if r["beats_climatology"])
+        # Only count active v2 models whose matched holdout performance beats the v1 baseline reference.
         n_improves_over_v1 = sum(
             1 for r in box_rows
-            if (
+            if r["shrink"] > 0.0
+            and (
                 (r.get("brier_improvement_vs_v1") is not None and r["brier_improvement_vs_v1"] > 0.0)
                 or (
                     r.get("v1_information_gain") is not None
-                    and (r.get("information_gain_daily") or 0.0) > float(r["v1_information_gain"])
+                    and r.get("information_gain_daily") is not None
+                    and float(r["information_gain_daily"]) > float(r["v1_information_gain"])
                 )
             )
         )

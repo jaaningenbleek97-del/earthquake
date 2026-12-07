@@ -148,28 +148,30 @@ def test_begin_issue_leaves_batches_when_window_empty(tmp_path):
     assert leftover.exists()
 
 
-def test_begin_issue_keeps_cards_outside_the_window(tmp_path):
+def test_begin_issue_skips_a_covered_morning_without_rewriting_it(tmp_path):
     dest = tmp_path / "predictions"
     dest.mkdir()
     leftover = dest / "batch-holdout.json"
-    leftover.write_text(
-        json.dumps(
-            [
-                {"issued_at": "2019-01-01T00:00:00Z", "prediction_id": "holdout"},
-                {"issued_at": "2025-06-01T00:00:00Z", "prediction_id": "overlap"},
-            ]
-        ),
-        encoding="utf-8",
+    original = json.dumps(
+        [
+            {"issued_at": "2019-01-01T00:00:00Z", "prediction_id": "holdout"},
+            {"issued_at": "2025-06-01T00:00:00Z", "prediction_id": "overlap"},
+        ]
     )
+    leftover.write_text(original, encoding="utf-8")
+    before = (leftover.read_bytes(), leftover.stat().st_mtime_ns)
     as_of = _stamp(2025, 6, 1)
     _write_required(tmp_path, as_of)
     issue = pd.Timestamp(as_of)
     rates = pd.DataFrame({"issue_time": [issue]})
     window = pd.Series([True])
     gated = begin_issue(rates, window, tmp_path, dest)
-    assert bool(gated.iloc[0]) is True
+    # The morning already has cards, so there is nothing new to issue...
+    assert bool(gated.any()) is False
+    # ...and the frozen batch is byte-for-byte and mtime-for-mtime untouched.
+    assert (leftover.read_bytes(), leftover.stat().st_mtime_ns) == before
     kept = json.loads(leftover.read_text(encoding="utf-8"))
-    assert [card["prediction_id"] for card in kept] == ["holdout"]
+    assert [card["prediction_id"] for card in kept] == ["holdout", "overlap"]
 
 
 def test_latest_raw_picks_newest_mtime(tmp_path):
