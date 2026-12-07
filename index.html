@@ -27,6 +27,7 @@
       <button type="button" class="tab" role="tab" aria-selected="false" data-tab="drivers">Signals</button>
       <button type="button" class="tab" role="tab" aria-selected="false" data-tab="earth">Earth state</button>
       <button type="button" class="tab" role="tab" aria-selected="false" data-tab="aftershock">Aftershocks</button>
+      <button type="button" class="tab" role="tab" aria-selected="false" data-tab="strategies">Strategies</button>
     </nav>
   </div>
 
@@ -640,7 +641,7 @@
               <option value="core">Core Desk Rules (69)</option>
               <option value="idea_bench">Idea-Bench Physics (33)</option>
               <option value="feature_model">Standalone Models &amp; Sensors (26)</option>
-              <option value="recent_research">Recent Research Signals (16)</option>
+              <option value="recent_research">Recent Research Signals (18)</option>
               <option value="ai_evolved">AI Self-Learning &amp; Evolved</option>
             </select>
           </label>
@@ -677,6 +678,8 @@
           <button type="button" id="ai-colab-btn" class="btn ghost">Export Colab GPU Pack</button>
         </div>
         <p class="hint" id="ai-lab-note">Loading AI Self-Learning Lab state…</p>
+        <div id="ai-ops-health" class="hint"></div>
+        <div class="table-wrap"><table id="ai-consensus"></table></div>
         <div class="table-wrap"><table id="ai-lab-registry"></table></div>
         <div class="table-wrap"><table id="ai-lab-evalues"></table></div>
       </article>

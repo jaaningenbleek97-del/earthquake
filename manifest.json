@@ -9,20 +9,29 @@
     "/api/quakes": "ok",
     "/api/ledger": "ok",
     "/api/backtest": "ok",
-    "/api/learn": "ok"
+    "/api/learn": "ok",
+    "/api/strategies": "ok",
+    "/api/ai-lab": "ok",
+    "/api/ops-health": "ok",
+    "/api/saved-strategies": "ok",
+    "/api/tapes": "ok",
+    "/api/separate-scores": "ok",
+    "/api/idea-bench": "ok",
+    "/api/catalog-card": "ok",
+    "/api/attempts": "ok"
   },
-  "source_head": "df31bda",
+  "source_head": "c8fde5d",
   "note": "read-only; writes only into ./site/",
   "series_days_kept": 180,
   "ledger_total": 11522,
   "day_count": 14,
   "day_window": 14,
   "distinct_issue_days_total": 2861,
-  "built": "2026-12-07T11:15:25Z",
+  "built": "2026-12-07T14:31:12Z",
   "static_assets": {
-    "index.html": "dff9d6340c717aa6b935ea49192f9f2899b774410cac6a1172ca0b146993d4f1",
+    "index.html": "b8881e4dfae11c6909ed1e52b7232b3503f86c398132aa1ab10726c1a72db8cf",
     "style.css": "bd1cba594ca638f653c15f9f8f1fbb4414e07b9d29be25c868bd37f9ba9bf8a1",
-    "app.js": "c6d7f760b5c29743738e4683864880ee9581c6b2fdfd88b1cd6ab50825ddf764",
-    "data.js": "1d235cd3475436eaefea93d70d56be73f8e8accf663ff4560be08a3d772c9b06"
+    "app.js": "a1fb62c327603aab3c210c162400c7545d3063f95451a5b5375ca8f9aeeb311c",
+    "data.js": "d7614f4869034b2c5edef4a4419feab344d717636f6e048ab9274735f6877bbe"
   }
 }

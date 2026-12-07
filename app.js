@@ -6,7 +6,7 @@ function freshAcc(row) {
 }
 
 
-const TABS = ["overview", "saved", "how", "scoreboard", "ledger", "drivers", "earth", "aftershock"];
+const TABS = ["overview", "saved", "how", "scoreboard", "ledger", "drivers", "earth", "aftershock", "strategies"];
 const ALIASES = { map: "overview", hunt: "lab", backtest: "lab", brain: "lab", sequence: "lab", analog: "earth", anomaly: "earth", graph: "earth" };
 const LAB_ANCHORS = { hunt: "lab-hunt", sequence: "lab-hunt-sequence", backtest: "lab-backtest", brain: "lab-brain", watch: "lab-watch" };
 const FILTER_STORE = "eqpred.ledger.filters";
@@ -857,7 +857,8 @@ function renderStrategyCards() {
   const body = rows.map((c) => {
     const live = scoresByKey.get(`${c.strategy}|3|${c.region}`);
     const ev = live?.e_value != null ? ` · E=${Number(live.e_value).toFixed(2)}` : "";
-    const liveTxt = live && live.n_closed > 0 ? `${live.n_hits}/${live.n_closed} (${signedGain(live.information_gain)}${ev})` : `waiting · ${live?.n_waiting ?? 1}`;
+    const adj = live?.ebh_discovery ? " ★e-BH" : "";
+    const liveTxt = live && live.n_closed > 0 ? `${live.n_hits}/${live.n_closed} (${signedGain(live.information_gain)}${ev}${adj})` : `waiting · ${live?.n_waiting ?? 1}`;
     const dp = c.delta_p == null ? "—" : `${c.delta_p >= 0 ? "+" : ""}${(c.delta_p * 100).toFixed(1)} pt`;
     return `<tr>
       <td><strong>${esc(c.label)}</strong><div class="hint">${esc(c.strategy)} · ${esc(CATEGORY_NAMES[c.category] || c.category)}</div></td>
@@ -904,6 +905,8 @@ async function loadAiLab() {
 
 function renderAiLab(pack) {
   const note = $("ai-lab-note");
+  const healthEl = $("ai-ops-health");
+  const consTable = $("ai-consensus");
   const regTable = $("ai-lab-registry");
   const evTable = $("ai-lab-evalues");
   if (!pack) return;
@@ -911,16 +914,45 @@ function renderAiLab(pack) {
   const active = reg.filter((s) => (s.status || "active") === "active");
   const retired = reg.filter((s) => s.status === "retired");
   const cyc = pack.latest_cycle;
+  const llmTxt = cyc && cyc.llm_provider ? `, LLM=${cyc.llm_n_proposed ?? 0} (${cyc.llm_provider})` : "";
   const cycTxt = cyc
-    ? `Last cycle ${String(cyc.run_at || "").slice(0, 19).replace("T", " ")} UTC: evaluated ${cyc.n_evaluated ?? 0}, passed Skeptic ${cyc.n_passed_skeptic ?? 0}, graduated ${cyc.n_graduated ?? 0}, retired ${(cyc.retired || []).length}.`
+    ? `Last cycle ${String(cyc.run_at || "").slice(0, 19).replace("T", " ")} UTC: evaluated ${cyc.n_evaluated ?? 0}${llmTxt}, passed Skeptic ${cyc.n_passed_skeptic ?? 0}, graduated ${cyc.n_graduated ?? 0}, retired ${(cyc.retired || []).length}.`
     : "No evolution cycle run yet — click 'Run Evolution Cycle' to evolve causal strategies now.";
   const colabTxt = pack.colab_bundle?.notebook_ready ? `Colab GPU pack ready (${pack.colab_bundle.dir}).` : "Colab GPU pack not exported yet.";
+  const ebhCnt = pack.n_ebh_discoveries ?? 0;
   if (note) {
-    note.textContent = `Active AI strategies: ${active.length} (+ Causal Meta-Hedge), Retired: ${retired.length}. ${cycTxt} ${colabTxt}`;
+    note.textContent = `Active AI strategies: ${active.length} (+ Causal Meta-Hedge), Retired: ${retired.length} (30+ losses), e-BH FDR discoveries: ${ebhCnt}. ${cycTxt} ${colabTxt}`;
+  }
+  if (healthEl) {
+    const h = pack.ops_health;
+    if (h && (h.jobs || []).length) {
+      const badges = h.jobs.map((j) => {
+        const icon = j.status === "ok" ? "OK" : (j.status === "warn" ? "WARN" : (j.status === "stale" ? "STALE" : "WAIT"));
+        return `<span><strong>[${icon}] ${esc(j.label)}</strong>: ${esc(j.note || j.status)}</span>`;
+      }).join(" · ");
+      const colabAge = h.colab_bundle?.age_days != null ? ` · Colab pack ${h.colab_bundle.age_days}d old` : "";
+      healthEl.innerHTML = `<strong>Automation Health (${esc(h.overall || "ok")}):</strong> ${badges}${esc(colabAge)}`;
+    } else {
+      healthEl.textContent = "";
+    }
+  }
+  if (consTable) {
+    const cons = pack.consensus;
+    const cRows = (cons?.regions || []).map((r) => {
+      const dp = r.delta_p == null ? "—" : `${r.delta_p >= 0 ? "+" : ""}${(r.delta_p * 100).toFixed(1)} pt`;
+      const contribs = (r.top_contributors || []).map((c) => `${esc(c.strategy)} (${(c.p * 100).toFixed(1)}%)`).join(", ");
+      return `<tr>
+        <td><strong>${esc(r.place)}</strong></td>
+        <td><strong>${(r.mean_p * 100).toFixed(1)}%</strong> vs ${(r.usual_p * 100).toFixed(1)}% (${dp})</td>
+        <td>${Math.round((r.agreement_up_share ?? 0) * 100)}% elevated (${r.n_contributors} top rules)</td>
+        <td class="hint">${contribs}</td>
+      </tr>`;
+    }).join("");
+    consTable.innerHTML = `<thead><tr><th>Consensus (${esc(cons?.issue_day || "none")} · ${esc(cons?.mode || "early_rehearsal")})</th><th>Chance vs Usual</th><th>Agreement</th><th>Top Contributors</th></tr></thead><tbody>${cRows || `<tr><td colspan="4" class="empty">Issue 3-day cards to build regional consensus.</td></tr>`}</tbody>`;
   }
   if (regTable) {
     const body = reg.map((s) => `<tr>
-      <td><strong>${esc(s.label || s.id)}</strong><div class="hint">${esc(s.id)} · ${esc(s.source || "ai_lab")} · ${esc(s.status || "active")}</div></td>
+      <td><strong>${esc(s.label || s.id)}</strong><div class="hint">${esc(s.id)} · ${esc(s.source || "ai_lab")} · ${esc(s.status || "active")} · losses ${s.live_n_losses ?? 0}/30</div></td>
       <td><code>${esc(s.formula || "—")}</code></td>
       <td>${s.mean_val_gain != null ? signedGain(s.mean_val_gain) : "—"}</td>
       <td>${s.best_surrogate_p != null ? `p=${Number(s.best_surrogate_p).toFixed(3)}` : "—"}</td>
@@ -929,14 +961,19 @@ function renderAiLab(pack) {
     regTable.innerHTML = `<thead><tr><th>AI Strategy</th><th>Causal Formula / Source</th><th>Val Gain</th><th>Surrogate</th><th>Max Corr</th></tr></thead><tbody>${body || `<tr><td colspan="5" class="empty">No evolved AI strategies graduated yet (Meta-Hedge is always live).</td></tr>`}</tbody>`;
   }
   if (evTable) {
-    const evRows = (pack.top_e_values || []).map((e) => `<tr>
-      <td><strong>${esc(e.label || e.strategy)}</strong><div class="hint">${esc(e.strategy)} · ${esc(e.region)} (${e.horizon_days}d)</div></td>
-      <td><strong>${Number(e.e_value ?? 1).toFixed(2)}</strong> (max ${Number(e.max_e ?? 1).toFixed(2)})</td>
-      <td>${esc(e.e_status || "neutral")}</td>
-      <td>${e.n_non_overlap ?? 0} non-overlap (${e.n_closed ?? 0} closed)</td>
-      <td>${e.information_gain != null ? signedGain(e.information_gain) : "—"}</td>
-    </tr>`).join("");
-    evTable.innerHTML = `<thead><tr><th>Top Live E-Values</th><th>E-Value</th><th>Status</th><th>Windows</th><th>Live Gain</th></tr></thead><tbody>${evRows || `<tr><td colspan="5" class="empty">No closed live windows scored for E-values yet.</td></tr>`}</tbody>`;
+    const evRows = (pack.top_e_values || []).map((e) => {
+      const adj = e.e_adj != null ? Number(e.e_adj).toFixed(3) : "—";
+      const ebh = e.ebh_discovery ? " · e-BH PASS" : "";
+      return `<tr>
+        <td><strong>${esc(e.label || e.strategy)}</strong><div class="hint">${esc(e.strategy)} · ${esc(e.region)} (${e.horizon_days}d)</div></td>
+        <td><strong>${Number(e.e_value ?? 1).toFixed(2)}</strong> (max ${Number(e.max_e ?? 1).toFixed(2)})</td>
+        <td>${adj}${ebh}</td>
+        <td>${esc(e.e_status || "neutral")} · ${e.n_losses ?? 0} losses</td>
+        <td>${e.n_non_overlap ?? 0} non-overlap (${e.n_closed ?? 0} closed)</td>
+        <td>${e.information_gain != null ? signedGain(e.information_gain) : "—"}</td>
+      </tr>`;
+    }).join("");
+    evTable.innerHTML = `<thead><tr><th>Top Live E-Values</th><th>Raw E</th><th>Luck-Adj E (e/N)</th><th>Status / Losses</th><th>Windows</th><th>Live Gain</th></tr></thead><tbody>${evRows || `<tr><td colspan="6" class="empty">No closed live windows scored for E-values yet.</td></tr>`}</tbody>`;
   }
 }
 

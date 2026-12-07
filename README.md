@@ -1,6 +1,6 @@
 # Static snapshot of the earthquake prediction lab
 
-Built 2026-12-07T11:15:25Z by `scripts/site_build.py` from the local checkout.
+Built 2026-12-07T14:31:12Z by `scripts/site_build.py` from the local checkout.
 
 This is a **frozen, read-only** copy of the public forecast view. It has no
 Python backend: the current forecast, saved calls, results, all-calls ledger,
