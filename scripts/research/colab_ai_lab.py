@@ -314,8 +314,8 @@ def run_seismic_pfn(bundle: Path, *, steps: int = 400, batch_size: int = 64, seq
     start = days[0]
 
     cat = pd.read_parquet(bundle / "catalog_slim.parquet")
-    cat["observed_at"] = pd.to_datetime(cat["observed_at"], utc=True)
-    cat["available_at"] = pd.to_datetime(cat["available_at"], utc=True)
+    cat["observed_at"] = pd.to_datetime(cat["observed_at"], utc=True, format="mixed")
+    cat["available_at"] = pd.to_datetime(cat["available_at"], utc=True, format="mixed")
 
     bounds = {
         "global": None,
