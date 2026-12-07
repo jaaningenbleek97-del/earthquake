@@ -106,6 +106,8 @@ RECENT_RESEARCH_SIGNALS: tuple[tuple[str, str, str], ...] = (
     ("res_raw_waveform", "Research: Hikurangi raw waveform log-RMS", "recent_research"),
     ("res_hikurangi_exchange", "Research: north-south boundary exchange", "recent_research"),
     ("res_hikurangi_shadow", "Research: stress-shadow reactivation", "recent_research"),
+    ("res_nz_sse_gnss_burst", "NZ Tectonics: GNSS slow-slip velocity burst", "recent_research"),
+    ("res_nz_micro_depth_shift", "NZ Tectonics: deep-vs-shallow microseismicity shift", "recent_research"),
 )
 
 SIGNAL_STRATEGIES: tuple[tuple[str, str, str], ...] = (
@@ -535,6 +537,146 @@ def _hikurangi_exchange_and_shadow(
     return ex, shadow
 
 
+def _causal_roll_z(values: np.ndarray, window: int = 180, min_periods: int = 30) -> np.ndarray:
+    s = pd.Series(np.asarray(values, dtype=float))
+    mu = s.rolling(window, min_periods=min_periods).mean().to_numpy(dtype=float)
+    sd = s.rolling(window, min_periods=min_periods).std().to_numpy(dtype=float)
+    return np.where(np.isfinite(values) & np.isfinite(mu) & np.isfinite(sd) & (sd > 1e-6), (values - mu) / sd, np.nan)
+
+
+def _nz_sse_gnss_burst_signal(
+    days: pd.DatetimeIndex,
+    place: str,
+    *,
+    gnss_df: pd.DataFrame | None = None,
+    sse_df: pd.DataFrame | None = None,
+    root: Path | None = None,
+) -> np.ndarray:
+    """Strictly causal NZ GNSS slow-slip velocity burst blended with SSE catalog activity."""
+    from eqpred.ingest.run import latest_raw
+
+    n = len(days)
+    start = pd.Timestamp(days[0]).normalize()
+    gnss_z = np.full(n, np.nan, dtype=float)
+    sse_z = np.full(n, np.nan, dtype=float)
+
+    if gnss_df is None:
+        try:
+            gnss_df = latest_raw("geonet.gnss", root)
+        except FileNotFoundError:
+            gnss_df = pd.DataFrame()
+    if not gnss_df.empty and {"east_mm", "north_mm", "site"}.issubset(gnss_df.columns):
+        work = gnss_df.copy()
+        avail = parse_utc(work["available_at"] if "available_at" in work.columns else work["observed_at"])
+        idx = np.floor((avail - start) / pd.Timedelta(days=1)).to_numpy(dtype=float)
+        ok = np.isfinite(idx)
+        work = work.loc[ok].copy()
+        day_pos = np.floor(idx[ok]).astype(np.int64) + 1
+        in_range = (day_pos >= 0) & (day_pos < n)
+        if in_range.any():
+            work = work.loc[in_range].copy()
+            work["_day"] = days[day_pos[in_range]]
+            work["east_mm"] = pd.to_numeric(work["east_mm"], errors="coerce")
+            work["north_mm"] = pd.to_numeric(work["north_mm"], errors="coerce")
+            work = work.dropna(subset=["east_mm", "north_mm", "site"])
+            if not work.empty:
+                east = work.pivot_table(index="_day", columns="site", values="east_mm", aggfunc="mean").reindex(days)
+                north = work.pivot_table(index="_day", columns="site", values="north_mm", aggfunc="mean").reindex(days)
+                de = east - east.shift(7)
+                dn = north - north.shift(7)
+                vel = np.hypot(de, dn) / 7.0
+                burst = vel.quantile(0.9, axis=1, numeric_only=True).to_numpy(dtype=float)
+                gnss_z = _causal_roll_z(burst, window=180, min_periods=30)
+
+    if sse_df is None:
+        try:
+            sse_df = latest_raw("slowslip.sse", root)
+        except FileNotFoundError:
+            sse_df = pd.DataFrame()
+    if not sse_df.empty and "observed_at" in sse_df.columns:
+        sw = sse_df.copy()
+        avail = parse_utc(sw["available_at"] if "available_at" in sw.columns else sw["observed_at"])
+        day_pos = np.floor((avail - start) / pd.Timedelta(days=1)).to_numpy(dtype=float)
+        ok = np.isfinite(day_pos) & (day_pos >= -1) & (day_pos < n - 1)
+        if ok.any():
+            sw = sw.loc[ok].copy()
+            sw["_day"] = days[day_pos[ok].astype(np.int64) + 1]
+            col_map = {
+                "hikurangi": ["sse_hikurangi"],
+                "alpine": ["sse_alpine"],
+                "kermadec": ["sse_kermadec"],
+                "global": ["sse_hikurangi", "sse_alpine", "sse_kermadec"],
+            }
+            cols = [c for c in col_map.get(place, ["sse_hikurangi"]) if c in sw.columns]
+            if cols:
+                sval = sw.groupby("_day")[cols].mean().mean(axis=1).reindex(days).to_numpy(dtype=float)
+                sse_z = _causal_roll_z(sval, window=180, min_periods=30)
+
+    has_g = np.isfinite(gnss_z)
+    has_s = np.isfinite(sse_z)
+    out = np.full(n, np.nan, dtype=float)
+    both = has_g & has_s
+    out[both] = 0.5 * (gnss_z[both] + sse_z[both])
+    out[has_g & ~both] = gnss_z[has_g & ~both]
+    out[has_s & ~both] = sse_z[has_s & ~both]
+    return out
+
+
+def _nz_micro_depth_shift_signal(
+    days: pd.DatetimeIndex,
+    place: str,
+    *,
+    fdsn_df: pd.DataFrame | None = None,
+    root: Path | None = None,
+) -> np.ndarray:
+    """Strictly causal log-odds shift in GeoNet M>=2.5 deep (>=35 km) vs shallow (<35 km) rate."""
+    from eqpred.ingest.run import latest_raw
+
+    n = len(days)
+    start = pd.Timestamp(days[0]).normalize()
+    if fdsn_df is None:
+        try:
+            fdsn_df = latest_raw("geonet.fdsn", root)
+        except FileNotFoundError:
+            fdsn_df = pd.DataFrame()
+    if fdsn_df.empty or not {"magnitude", "depth_km", "lat", "lon"}.issubset(fdsn_df.columns):
+        return np.full(n, np.nan, dtype=float)
+
+    work = fdsn_df
+    if place in {"hikurangi", "alpine", "kermadec"}:
+        reg = REGIONS[place]
+        mask = in_bbox(work, reg)
+        work = work.loc[mask]
+    if work.empty:
+        return np.full(n, np.nan, dtype=float)
+
+    mag = pd.to_numeric(work["magnitude"], errors="coerce").to_numpy(dtype=float)
+    dep = pd.to_numeric(work["depth_km"], errors="coerce").to_numpy(dtype=float)
+    avail = parse_utc(work["available_at"] if "available_at" in work.columns else work["observed_at"])
+    seen = np.floor((avail - start) / pd.Timedelta(days=1)).to_numpy(dtype=float)
+    ok = np.isfinite(mag) & np.isfinite(dep) & np.isfinite(seen) & (mag >= 2.5)
+    if not ok.any():
+        return np.full(n, np.nan, dtype=float)
+
+    known = seen[ok].astype(np.int64) + 1
+    in_range = (known >= 0) & (known < n)
+    if not in_range.any():
+        return np.full(n, np.nan, dtype=float)
+
+    k_use = known[in_range]
+    d_use = dep[ok][in_range]
+    deep_daily = np.zeros(n, dtype=float)
+    shal_daily = np.zeros(n, dtype=float)
+    np.add.at(deep_daily, k_use[d_use >= 35.0], 1.0)
+    np.add.at(shal_daily, k_use[d_use < 35.0], 1.0)
+
+    d14 = _trailing_sum(deep_daily, 14, min_periods=5)
+    s14 = _trailing_sum(shal_daily, 14, min_periods=5)
+    d90 = _trailing_sum(deep_daily, 90, min_periods=20)
+    s90 = _trailing_sum(shal_daily, 90, min_periods=20)
+    return np.log1p(d14 / (s14 + 1.0)) - np.log1p(d90 / (s90 + 1.0))
+
+
 def _world_model_signals(
     feat: pd.DataFrame, days: pd.DatetimeIndex
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -826,6 +968,18 @@ def build_strategy_signals(
     solar_lowflux = np.where(np.isfinite(lowflux) & np.isfinite(bz_neg), lowflux * (1.0 + bz_neg / 5.0), np.nan)
     quiet_gate = np.where(np.isfinite(dst) & np.isfinite(kp) & (dst > -20.0) & (kp < 3.0), 1.0, np.nan)
 
+    from eqpred.ingest.run import latest_raw
+
+    try:
+        gnss_raw = latest_raw("geonet.gnss", root)
+    except FileNotFoundError:
+        gnss_raw = pd.DataFrame()
+    try:
+        sse_raw = latest_raw("slowslip.sse", root)
+    except FileNotFoundError:
+        sse_raw = pd.DataFrame()
+    fdsn_raw = catalogs.get("geonet") if isinstance(catalogs.get("geonet"), pd.DataFrame) else pd.DataFrame()
+
     for place in REGIONS_ORDER:
         tag = _region_tag(place)
         ev_all = ib._events(context["place_catalogs"][place], start, n, ib.FLOOR[place])
@@ -941,6 +1095,12 @@ def build_strategy_signals(
         ex, sh = _hikurangi_exchange_and_shadow(context["place_catalogs"][place], start, n, place)
         arrays[f"res_hikurangi_exchange__{place}"] = ex.astype(np.float32)
         arrays[f"res_hikurangi_shadow__{place}"] = sh.astype(np.float32)
+        arrays[f"res_nz_sse_gnss_burst__{place}"] = _nz_sse_gnss_burst_signal(
+            days, place, gnss_df=gnss_raw, sse_df=sse_raw, root=root
+        ).astype(np.float32)
+        arrays[f"res_nz_micro_depth_shift__{place}"] = _nz_micro_depth_shift_signal(
+            days, place, fdsn_df=fdsn_raw, root=root
+        ).astype(np.float32)
 
     for sid, _lbl, _cat in SIGNAL_STRATEGIES:
         coverage[sid] = {
@@ -973,10 +1133,11 @@ def load_strategy_signals(root: Path | None = None) -> dict[str, np.ndarray] | N
     if not path.exists():
         return None
     key = str(path.resolve())
+    stamp = path.stat().st_mtime_ns
     cached = _SIGNAL_CACHE.get(key)
-    if cached is not None:
-        return cached
+    if cached is not None and cached[0] == stamp:
+        return cached[1]
     with np.load(path, allow_pickle=False) as packed:
         loaded = {name: np.asarray(packed[name], dtype=np.float32) for name in packed.files}
-    _SIGNAL_CACHE[key] = loaded
+    _SIGNAL_CACHE[key] = (stamp, loaded)
     return loaded

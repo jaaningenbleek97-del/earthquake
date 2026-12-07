@@ -63,4 +63,11 @@ if ((Invoke-Step "strategy tape v2" @("tape", "--label", "2")) -ne 0) { exit 1 }
 if ((Invoke-Step "build strategy signals" @("build-strategy-signals", "--tape", "strategy_tape_2008_v2")) -ne 0) { exit 1 }
 if ((Invoke-Step "issue 3d strategy cards" @("issue-strategy-cards", "--horizon", "3", "--tape", "strategy_tape_2008_v2", "--issue-day", $issueDay, "--min-gap-days", "3")) -ne 0) { exit 1 }
 if ((Invoke-Step "score closed windows" @("score")) -ne 0) { exit 1 }
+Invoke-Step "notify" @("notify", "--reason", "strategy-cards-3d") | Out-Null
+$publishScript = Join-Path $PSScriptRoot "publish_site.ps1"
+if ($eqpred.EndsWith(".exe") -and (Test-Path $publishScript)) {
+    "=== publish static site started $(Get-Date -Format o)" | Out-File -FilePath $log -Append -Encoding utf8
+    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File $publishScript *>> $log
+    "=== publish static site finished at $(Get-Date -Format o)" | Out-File -FilePath $log -Append -Encoding utf8
+}
 exit 0

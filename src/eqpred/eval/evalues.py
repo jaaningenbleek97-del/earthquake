@@ -68,6 +68,7 @@ def e_process(
             "log_e": 0.0,
             "max_e": 1.0,
             "n_non_overlap": 0,
+            "n_losses": 0,
             "e_status": "neutral",
         }
 
@@ -90,12 +91,13 @@ def e_process(
     e_val = float(math.exp(max(-30.0, min(30.0, log_e))))
     max_e = float(math.exp(max(-30.0, min(30.0, max_log_e))))
     n_non_overlap = int(sel.size)
+    n_losses = int(np.sum(factors < 1.0))
 
     if e_val >= 20.0:
         status = "strong_edge"
     elif e_val >= 2.0:
         status = "positive"
-    elif n_non_overlap >= 20 and e_val < 0.25:
+    elif n_losses >= 30 and e_val < 0.25:
         status = "retire_candidate"
     else:
         status = "neutral"
@@ -105,6 +107,7 @@ def e_process(
         "log_e": round(log_e, 4),
         "max_e": round(max_e, 4),
         "n_non_overlap": n_non_overlap,
+        "n_losses": n_losses,
         "e_status": status,
     }
 
@@ -154,3 +157,31 @@ def hedge_meta_series(
         if total > 1e-12:
             out[t] = float(np.clip(np.dot(w_eff / total, probs[t]), 1e-6, 1.0 - 1e-6))
     return out
+
+
+def ebh_adjust(e_values: Sequence[float], *, alpha: float = 0.05) -> list[dict[str, Any]]:
+    """Apply Wang & Ramdas (2022) e-BH FDR control across simultaneous strategies.
+
+    For `n` hypotheses sorted descending by E-value, finds the largest `k` with
+    `e_(k) >= n / (alpha * k)` and flags indices `<= k` as `ebh_discovery=True`.
+    Also returns the Bonferroni-style multiple-testing-adjusted `e_adj = e / n`.
+    """
+    n = len(e_values)
+    if n == 0:
+        return []
+    a = float(np.clip(alpha, 1e-4, 0.5))
+    vals = [float(v) if v is not None and math.isfinite(float(v)) else 1.0 for v in e_values]
+    order = sorted(range(n), key=lambda idx: vals[idx], reverse=True)
+    k_star = 0
+    for rank_idx, orig_idx in enumerate(order, start=1):
+        threshold = n / (a * rank_idx)
+        if vals[orig_idx] >= threshold:
+            k_star = rank_idx
+    discoveries = set(order[:k_star])
+    return [
+        {
+            "e_adj": round(vals[idx] / n, 4),
+            "ebh_discovery": idx in discoveries,
+        }
+        for idx in range(n)
+    ]

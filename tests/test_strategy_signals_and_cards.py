@@ -25,11 +25,11 @@ from eqpred.eval.strategy_signals import (
 )
 
 
-def test_catalog_has_all_144_unique_strategies_and_categories():
+def test_catalog_has_all_146_unique_strategies_and_categories():
     ids = [sid for sid, _lbl in STRATEGIES]
-    assert len(ids) == 144
-    assert len(set(ids)) == 144
-    assert len(SIGNAL_STRATEGIES) == 75
+    assert len(ids) == 146
+    assert len(set(ids)) == 146
+    assert len(SIGNAL_STRATEGIES) == 77
     cats = {row["category"] for row in STRATEGY_CATALOG}
     assert cats == {"core", "idea_bench", "feature_model", "recent_research"}
 
@@ -205,7 +205,7 @@ def test_issue_score_and_replay_all_strategy_categories(tmp_path):
     assert scored["n_hits"] >= 4
 
 
-def test_api_strategies_endpoint_returns_144_strategies(monkeypatch):
+def test_api_strategies_endpoint_returns_146_strategies(monkeypatch):
     from http.server import ThreadingHTTPServer
     from eqpred.ui import server
 
@@ -220,7 +220,7 @@ def test_api_strategies_endpoint_returns_144_strategies(monkeypatch):
             payload = json.loads(resp.read().decode("utf-8"))
         assert payload["count"] == len(payload["strategies"])
         base_strats = [s for s in payload["strategies"] if s.get("category") != "ai_evolved"]
-        assert len(base_strats) == 144
+        assert len(base_strats) == 146
         assert any(s.get("id") == "ai_meta_hedge" for s in payload["strategies"])
     finally:
         httpd.shutdown()

@@ -261,6 +261,10 @@ class LabHandler(SimpleHTTPRequestHandler):
             from eqpred.eval.ai_lab import ai_lab_report
 
             return self._json(ai_lab_report())
+        if path == "/api/ops-health":
+            from eqpred.ops.health import collect_ops_health
+
+            return self._json(collect_ops_health())
         if path == "/api/strategy":
             from eqpred.eval.strategy_desk import score_strategy
 

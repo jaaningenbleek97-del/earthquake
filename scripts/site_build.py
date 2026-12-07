@@ -160,8 +160,69 @@ def build_data(manifest: dict) -> dict:
             "note": brain.get("note") or "Run eqpred learn.",
         }
 
+    def strategies_pack():
+        from eqpred.eval.strategy_cards import load_strategy_cards_latest, load_strategy_cards_score
+        from eqpred.eval.strategy_desk import strategy_catalog
+
+        catalog = list(strategy_catalog())
+        return {
+            "strategies": catalog,
+            "count": len(catalog),
+            "latest_3d": load_strategy_cards_latest(3),
+            "scores": load_strategy_cards_score(),
+        }
+
+    def ai_lab_pack():
+        from eqpred.eval.ai_lab import ai_lab_report
+
+        return ai_lab_report()
+
+    def saved_strategies_pack():
+        from eqpred.eval.saved_strategies import score_saved
+
+        return score_saved()
+
+    def tapes_pack():
+        from eqpred.eval.strategy_desk import DEFAULT_TAPE, TAPE_FOR_LABEL, list_tapes
+
+        return {"default": DEFAULT_TAPE, "for_label": TAPE_FOR_LABEL, "tapes": list_tapes()}
+
+    def ops_health_pack():
+        from eqpred.ops.health import collect_ops_health
+
+        return collect_ops_health()
+
+    def separate_scores_pack():
+        from eqpred.eval.separate_scores import load_separate_scores
+
+        return load_separate_scores() or {"ready": False, "note": "Run eqpred separate-scores.", "cards": []}
+
+    def ideas_pack():
+        from eqpred.eval.idea_bench import load_idea_bench
+
+        return load_idea_bench() or {"ready": False, "note": "Run eqpred idea-bench."}
+
+    def catalog_card_pack():
+        from eqpred.eval.catalog_card import load_catalog_card
+
+        return load_catalog_card() or {"ready": False, "note": "Run eqpred catalog-card."}
+
+    def attempts_pack():
+        from eqpred.eval.attempts import list_attempts
+
+        return list_attempts() or {"attempts": []}
+
     run_extra("/api/backtest", backtest_meta)
     run_extra("/api/learn", learn_pack)
+    run_extra("/api/strategies", strategies_pack)
+    run_extra("/api/ai-lab", ai_lab_pack)
+    run_extra("/api/ops-health", ops_health_pack)
+    run_extra("/api/saved-strategies", saved_strategies_pack)
+    run_extra("/api/tapes", tapes_pack)
+    run_extra("/api/separate-scores", separate_scores_pack)
+    run_extra("/api/idea-bench", ideas_pack)
+    run_extra("/api/catalog-card", catalog_card_pack)
+    run_extra("/api/attempts", attempts_pack)
 
     return bundle
 
@@ -308,10 +369,9 @@ def patch_app_js() -> None:
     for old, new in ((OLD_GET, STATIC_GET_SHIM), (OLD_POST, STATIC_POST_SHIM)):
         assert old in src, "app.js get/post shim anchor not found"
         src = src.replace(old, new)
-    # Drop the two internal lab tabs from the tab list so a #lab/#strategies
-    # hash falls back to overview instead of showing an empty internal panel.
+    # Drop only the Workshop tab from the static site so Strategies & AI Lab are browsable read-only.
     tabs = 'const TABS = ["overview", "saved", "how", "scoreboard", "ledger", "drivers", "earth", "aftershock", "strategies", "lab"];'
-    tabs_new = 'const TABS = ["overview", "saved", "how", "scoreboard", "ledger", "drivers", "earth", "aftershock"];'
+    tabs_new = 'const TABS = ["overview", "saved", "how", "scoreboard", "ledger", "drivers", "earth", "aftershock", "strategies"];'
     assert tabs in src, "app.js TABS anchor not found"
     src = src.replace(tabs, tabs_new)
     (SITE / "app.js").write_text(src, encoding="utf-8")
@@ -327,13 +387,10 @@ def patch_index_html() -> None:
     anchor = '<script src="app.js?v=earth-v55"></script>'
     assert anchor in src, "index.html app.js anchor not found"
     src = src.replace(anchor, '<script src="data.js"></script>\n  ' + anchor)
-    # Hide the two internal lab tabs (Workshop + Strategies).
-    for line in (
-        '      <button type="button" class="tab" role="tab" aria-selected="false" data-tab="strategies">Strategies</button>\n',
-        '      <button type="button" class="tab" role="tab" aria-selected="false" data-tab="lab">Workshop</button>\n',
-    ):
-        assert line in src, f"index.html tab anchor not found: {line!r}"
-        src = src.replace(line, "")
+    # Hide only the interactive Workshop tab in the static build.
+    line = '      <button type="button" class="tab" role="tab" aria-selected="false" data-tab="lab">Workshop</button>\n'
+    assert line in src, f"index.html tab anchor not found: {line!r}"
+    src = src.replace(line, "")
     (SITE / "index.html").write_text(src, encoding="utf-8")
 
 

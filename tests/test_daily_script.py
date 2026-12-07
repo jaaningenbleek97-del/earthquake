@@ -119,6 +119,7 @@ def test_strategy_cards_3d_refreshes_data_rebuilds_tape_issues_and_scores(daily_
         "build-strategy-signals",
         "issue-strategy-cards",
         "score",
+        "notify",
     ]
     assert proc.returncode == 0
 

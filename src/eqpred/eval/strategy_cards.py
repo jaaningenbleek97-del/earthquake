@@ -321,6 +321,7 @@ def score_strategy_cards(root: Path | None = None) -> dict[str, Any]:
                 "log_e": 0.0,
                 "max_e": 1.0,
                 "n_non_overlap": 0,
+                "n_losses": 0,
                 "e_status": "neutral",
             }
         p = np.asarray([float(r["p"]) for r in closed_rows], dtype=float)
@@ -366,9 +367,29 @@ def score_strategy_cards(root: Path | None = None) -> dict[str, Any]:
             }
         )
 
+    from eqpred.eval.evalues import ebh_adjust
+
+    s3_indices = [i for i, row in enumerate(by_strategy) if int(row.get("horizon_days") or 0) == 3]
+    if s3_indices:
+        adj_list = ebh_adjust([float(by_strategy[i].get("e_value") or 1.0) for i in s3_indices], alpha=0.05)
+        for idx, adj in zip(s3_indices, adj_list, strict=True):
+            by_strategy[idx].update(adj)
+    for row in by_strategy:
+        row.setdefault("e_adj", round(float(row.get("e_value") or 1.0), 4))
+        row.setdefault("ebh_discovery", False)
+
+    adj_by_strat_h = {
+        (str(row["strategy"]), int(row["horizon_days"])): {
+            "e_adj": row["e_adj"],
+            "ebh_discovery": bool(row["ebh_discovery"]),
+        }
+        for row in by_strategy
+    }
+
     by_region = []
     for (sid, h, reg), bucket in sorted(by_reg_buckets.items()):
         sample = bucket[0]
+        adj_meta = adj_by_strat_h.get((sid, h), {"e_adj": 1.0, "ebh_discovery": False})
         by_region.append(
             {
                 "strategy": sid,
@@ -379,12 +400,14 @@ def score_strategy_cards(root: Path | None = None) -> dict[str, Any]:
                 "place": sample.get("place"),
                 "magnitude_min": sample.get("magnitude_min"),
                 **_agg(bucket, h),
+                **adj_meta,
             }
         )
 
     n_closed_all = sum(1 for r in parsed if r["closed"])
     n_hits_all = sum(1 for r in parsed if r["closed"] and r["hit"])
     top_e = sorted(by_strategy, key=lambda row: float(row.get("e_value") or 1.0), reverse=True)[:15]
+    n_ebh = sum(1 for row in by_strategy if row.get("ebh_discovery"))
     report = {
         "scored_at": now_iso,
         "label_version": LABEL_V2,
@@ -392,6 +415,7 @@ def score_strategy_cards(root: Path | None = None) -> dict[str, Any]:
         "n_closed": n_closed_all,
         "n_waiting": len(parsed) - n_closed_all,
         "n_hits": n_hits_all,
+        "n_ebh_discoveries": n_ebh,
         "top_e_values": top_e,
         "by_strategy": by_strategy,
         "by_region": by_region,

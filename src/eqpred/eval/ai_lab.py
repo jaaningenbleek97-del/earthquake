@@ -41,7 +41,7 @@ from eqpred.paths import data_dir
 from eqpred.records import iso
 from eqpred.safe_io import file_lock, replace_file, write_json
 
-MAX_ACTIVE_EVOLVED = 20
+MAX_ACTIVE_EVOLVED: int | None = None
 NOVELTY_CORR_CAP = 0.75
 META_HEDGE_ID = "ai_meta_hedge"
 META_HEDGE_LABEL = "AI Meta-Hedge: online E-weighted ensemble"
@@ -545,12 +545,29 @@ def _read_env_keys(root: Path | None = None) -> dict[str, str]:
     return keys
 
 
+def _unwrap_llm_items(parsed: Any) -> list[Any]:
+    if isinstance(parsed, list):
+        return parsed
+    if isinstance(parsed, dict):
+        for key in ("proposals", "candidates", "strategies", "items", "ast_list"):
+            val = parsed.get(key)
+            if isinstance(val, list):
+                return val
+        for val in parsed.values():
+            if isinstance(val, list):
+                return val
+        if _validate_dsl(parsed.get("ast"), set()) is False and "ast" in parsed:
+            return [parsed]
+    return []
+
+
 def _propose_via_llm(
     digest: dict[str, Any],
     base_ids: list[str],
     parents: list[dict[str, Any]],
     n_proposals: int,
     root: Path | None = None,
+    diag_out: dict[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
     """Ask a frontier LLM for novel causal DSL AST proposals when an API key is configured."""
     keys = _read_env_keys(root)
@@ -558,6 +575,11 @@ def _propose_via_llm(
     oai = keys.get("OPENAI_API_KEY")
     ant = keys.get("ANTHROPIC_API_KEY")
     dsk = keys.get("DEEPSEEK_API_KEY")
+    provider = "gemini" if gem else ("openai" if oai else ("anthropic" if ant else ("deepseek" if dsk else None)))
+    if diag_out is not None:
+        diag_out["llm_provider"] = provider
+        diag_out["llm_n_proposed"] = 0
+        diag_out["llm_error"] = None
     if not (gem or oai or ant or dsk):
         return []
 
@@ -565,12 +587,13 @@ def _propose_via_llm(
         {"formula": p.get("formula"), "val_gain": p.get("best_val_gain"), "surr_p": p.get("best_surrogate_p")}
         for p in parents[:6]
     ]
+    shape_hint = 'JSON object {"proposals": [...]} containing up to' if provider in {"openai", "deepseek"} else "JSON array of up to"
     prompt = (
         f"You are an earthquake forecasting researcher writing strictly causal daily signal ASTs.\n"
-        f"Return JSON array of up to {n_proposals} objects, each with keys `label`, `rationale`, and `ast`.\n"
+        f"Return a {shape_hint} {n_proposals} objects, each with keys `label`, `rationale`, and `ast`.\n"
         f"Valid AST nodes: {{\"op\":\"sig\",\"name\":\"<id>\"}}; unary ({', '.join(UNARY_OPS)}) with `x` and optional `w`/`hl`/`d`; "
         f"binary ({', '.join(BINARY_OPS)}) with `x`,`y` and optional `q` (0.1..0.9).\n"
-        f"Base IDs: {', '.join(base_ids[:50])}\n"
+        f"Base IDs ({len(base_ids)} total): {', '.join(base_ids)}\n"
         f"Top current parents: {json.dumps(parent_summary)}\n"
         f"Live digest: {json.dumps(digest)[:1200]}\n"
         f"Output ONLY raw JSON."
@@ -581,7 +604,7 @@ def _propose_via_llm(
             url = f"https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key={gem}"
             body = json.dumps({"contents": [{"parts": [{"text": prompt}]}], "generationConfig": {"responseMimeType": "application/json"}}).encode("utf-8")
             req = urllib.request.Request(url, data=body, headers={"Content-Type": "application/json"}, method="POST")
-            with urllib.request.urlopen(req, timeout=25) as resp:
+            with urllib.request.urlopen(req, timeout=60) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
             raw_text = data["candidates"][0]["content"]["parts"][0]["text"]
         elif oai:
@@ -592,7 +615,7 @@ def _propose_via_llm(
                 headers={"Content-Type": "application/json", "Authorization": f"Bearer {oai}"},
                 method="POST",
             )
-            with urllib.request.urlopen(req, timeout=25) as resp:
+            with urllib.request.urlopen(req, timeout=60) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
             raw_text = data["choices"][0]["message"]["content"]
         elif ant:
@@ -603,21 +626,29 @@ def _propose_via_llm(
                 headers={"Content-Type": "application/json", "x-api-key": ant, "anthropic-version": "2023-06-01"},
                 method="POST",
             )
-            with urllib.request.urlopen(req, timeout=25) as resp:
+            with urllib.request.urlopen(req, timeout=60) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
             raw_text = data["content"][0]["text"]
         elif dsk:
-            body = json.dumps({"model": "deepseek-chat", "messages": [{"role": "user", "content": prompt}]}).encode("utf-8")
+            body = json.dumps(
+                {
+                    "model": "deepseek-chat",
+                    "messages": [{"role": "user", "content": prompt}],
+                    "response_format": {"type": "json_object"},
+                }
+            ).encode("utf-8")
             req = urllib.request.Request(
                 "https://api.deepseek.com/chat/completions",
                 data=body,
                 headers={"Content-Type": "application/json", "Authorization": f"Bearer {dsk}"},
                 method="POST",
             )
-            with urllib.request.urlopen(req, timeout=25) as resp:
+            with urllib.request.urlopen(req, timeout=60) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
             raw_text = data["choices"][0]["message"]["content"]
-    except (urllib.error.URLError, TimeoutError, KeyError, IndexError, ValueError, OSError):
+    except (urllib.error.URLError, TimeoutError, KeyError, IndexError, ValueError, OSError) as exc:
+        if diag_out is not None:
+            diag_out["llm_error"] = f"{type(exc).__name__}: {exc}"[:180]
         return []
 
     text = raw_text.strip()
@@ -625,21 +656,24 @@ def _propose_via_llm(
         text = text.strip("`").lstrip("json").strip()
     try:
         parsed = json.loads(text)
-    except json.JSONDecodeError:
+    except json.JSONDecodeError as exc:
+        if diag_out is not None:
+            diag_out["llm_error"] = f"JSONDecodeError: {exc}"[:180]
         return []
     valid_set = set(base_ids)
     out = []
-    if isinstance(parsed, list):
-        for item in parsed:
-            if isinstance(item, dict) and _validate_dsl(item.get("ast"), valid_set):
-                out.append(
-                    {
-                        "ast": item["ast"],
-                        "label": str(item.get("label") or format_dsl(item["ast"]))[:72],
-                        "source": "llm_researcher",
-                        "rationale": str(item.get("rationale") or "")[:240],
-                    }
-                )
+    for item in _unwrap_llm_items(parsed):
+        if isinstance(item, dict) and _validate_dsl(item.get("ast"), valid_set):
+            out.append(
+                {
+                    "ast": item["ast"],
+                    "label": str(item.get("label") or format_dsl(item["ast"]))[:72],
+                    "source": "llm_researcher",
+                    "rationale": str(item.get("rationale") or "")[:240],
+                }
+            )
+    if diag_out is not None:
+        diag_out["llm_n_proposed"] = len(out)
     return out
 
 
@@ -746,12 +780,13 @@ def load_ai_signals(root: Path | None = None) -> dict[str, np.ndarray] | None:
     if not path.exists():
         return None
     key = str(path.resolve())
+    stamp = path.stat().st_mtime_ns
     cached = _AI_SIG_CACHE.get(key)
-    if cached is not None:
-        return cached
+    if cached is not None and cached[0] == stamp:
+        return cached[1]
     with np.load(path, allow_pickle=False) as packed:
         loaded = {name: np.asarray(packed[name], dtype=np.float32) for name in packed.files}
-    _AI_SIG_CACHE[key] = loaded
+    _AI_SIG_CACHE[key] = (stamp, loaded)
     return loaded
 
 
@@ -785,8 +820,8 @@ def load_evolved_strategies(root: Path | None = None) -> tuple[dict[str, Any], .
     return tuple(out)
 
 
-def retire_underperforming(root: Path | None = None, *, min_windows: int = 20, retire_e: float = 0.20) -> list[str]:
-    """Auto-retire active evolved strategies whose live non-overlapping E-value drops below `retire_e`."""
+def retire_underperforming(root: Path | None = None, *, min_losses: int = 30, retire_e: float = 0.20) -> list[str]:
+    """Auto-retire active evolved strategies after at least `min_losses` losing non-overlapping windows with E < `retire_e`."""
     from eqpred.eval.strategy_cards import load_strategy_cards_score
 
     sc = load_strategy_cards_score(root)
@@ -809,11 +844,13 @@ def retire_underperforming(root: Path | None = None, *, min_windows: int = 20, r
         if not row:
             continue
         n_no = int(row.get("n_non_overlap") or 0)
+        n_losses = int(row.get("n_losses") or 0)
         ev = float(row.get("e_value") if row.get("e_value") is not None else 1.0)
         entry["live_e_value"] = ev
         entry["live_n_non_overlap"] = n_no
+        entry["live_n_losses"] = n_losses
         changed = True
-        if n_no >= min_windows and ev < retire_e:
+        if n_losses >= min_losses and ev < retire_e:
             entry["status"] = "retired"
             entry["retired_at"] = iso(datetime.now(timezone.utc))
             retired.append(sid)
@@ -899,11 +936,21 @@ def run_evolution_cycle(
     ]
     evaluated_log: list[dict[str, Any]] = []
     passing_pool: list[dict[str, Any]] = []
+    llm_diag: dict[str, Any] = {"llm_provider": None, "llm_n_proposed": 0, "llm_error": None}
 
     for gen in range(max(1, int(generations))):
         cands: list[dict[str, Any]] = []
         if gen == 0 and use_llm:
-            cands.extend(_propose_via_llm(digest, base_ids, parents, max(4, population // 4), root=root))
+            cands.extend(
+                _propose_via_llm(
+                    digest,
+                    base_ids,
+                    parents,
+                    max(4, population // 4),
+                    root=root,
+                    diag_out=llm_diag,
+                )
+            )
         need = max(1, int(population) - len(cands))
         cands.extend(_propose_via_island_gp(base_ids, parents, rng, need))
 
@@ -943,17 +990,17 @@ def run_evolution_cycle(
         gen_evaluated.sort(key=lambda x: float(x.get("fitness") or -9.0), reverse=True)
         parents = (gen_evaluated[:6] + parents)[:10]
 
-    # Graduate top novel survivors respecting MAX_ACTIVE_EVOLVED.
+    # Graduate top novel survivors (respecting MAX_ACTIVE_EVOLVED only if explicitly set).
     passing_pool.sort(key=lambda x: float(x.get("fitness") or -9.0), reverse=True)
     graduated: list[dict[str, Any]] = []
     now_iso = iso(datetime.now(timezone.utc))
     next_num = 1 + len(reg.get("strategies") or [])
 
     active_list = [e for e in (reg.get("strategies") or []) if e.get("status", "active") == "active"]
-    slots_left = max(0, MAX_ACTIVE_EVOLVED - len(active_list))
+    slots_left = None if MAX_ACTIVE_EVOLVED is None else max(0, MAX_ACTIVE_EVOLVED - len(active_list))
 
     for cand in passing_pool:
-        if len(graduated) >= int(max_graduate) or slots_left <= 0:
+        if len(graduated) >= int(max_graduate) or (slots_left is not None and slots_left <= 0):
             break
         # Check pairwise novelty against already-graduated winners in this cycle.
         redundant = False
@@ -974,7 +1021,8 @@ def run_evolution_cycle(
 
         sid = f"ai_evolved_{next_num:03d}"
         next_num += 1
-        slots_left -= 1
+        if slots_left is not None:
+            slots_left -= 1
         for r in REGIONS_ORDER:
             if r in cand["_signals"]:
                 ai_arrays[f"{sid}__{r}"] = np.asarray(cand["_signals"][r], dtype=np.float32)
@@ -994,6 +1042,7 @@ def run_evolution_cycle(
             "max_corr": cand["max_corr"],
             "live_e_value": 1.0,
             "live_n_non_overlap": 0,
+            "live_n_losses": 0,
         }
         reg.setdefault("strategies", []).append(entry)
         graduated.append({**entry, "_signals": cand["_signals"]})
@@ -1020,7 +1069,10 @@ def run_evolution_cycle(
         "graduated": [{k: v for k, v in g.items() if k != "_signals"} for g in graduated],
         "retired": retired_ids,
         "active_total": len([e for e in (reg.get("strategies") or []) if e.get("status", "active") == "active"]),
-        "used_llm": bool(use_llm and any(_read_env_keys(root).get(k) for k in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "DEEPSEEK_API_KEY"))),
+        "used_llm": bool(use_llm and llm_diag.get("llm_provider") is not None),
+        "llm_provider": llm_diag.get("llm_provider"),
+        "llm_n_proposed": llm_diag.get("llm_n_proposed", 0),
+        "llm_error": llm_diag.get("llm_error"),
     }
     write_json(cycle_path(root), summary)
     return summary
@@ -1074,7 +1126,7 @@ def import_colab_lab(
                     if sid not in imported:
                         imported.append(sid)
                     continue
-                if active_cnt >= MAX_ACTIVE_EVOLVED:
+                if MAX_ACTIVE_EVOLVED is not None and active_cnt >= MAX_ACTIVE_EVOLVED:
                     continue
                 ok_shape = False
                 for r in REGIONS_ORDER:
@@ -1096,6 +1148,7 @@ def import_colab_lab(
                         "formula": formula,
                         "live_e_value": 1.0,
                         "live_n_non_overlap": 0,
+                        "live_n_losses": 0,
                     }
                 )
                 imported.append(sid)
@@ -1265,9 +1318,93 @@ def export_colab_bundle(
     return {"exported_at": iso(datetime.now(timezone.utc)), "bundle_dir": str(dest), "files": files}
 
 
+def build_consensus_card(root: Path | None = None) -> dict[str, Any]:
+    """Summarize live 3-day consensus from top live-E leaders (or early rehearsal leaders + Meta-Hedge)."""
+    from eqpred.eval.strategy_cards import load_strategy_cards_latest, load_strategy_cards_score
+    from eqpred.eval.strategy_desk import LABELS as REGION_LABELS
+
+    latest = load_strategy_cards_latest(3, root) or {}
+    sc = load_strategy_cards_score(root) or {}
+    cards = list(latest.get("cards") or [])
+    if not cards:
+        return {"issue_day": None, "mode": "no_cards", "n_ebh_discoveries": int(sc.get("n_ebh_discoveries") or 0), "regions": []}
+
+    live_by_strat = {
+        str(r.get("strategy")): r
+        for r in (sc.get("by_strategy") or [])
+        if int(r.get("horizon_days") or 0) == 3
+    }
+    live_leaders = {
+        sid
+        for sid, r in live_by_strat.items()
+        if int(r.get("n_closed") or 0) > 0 and float(r.get("e_value") or 1.0) >= 2.0
+    }
+    mode = "live_e_leaders" if live_leaders else "early_rehearsal"
+    n_ebh = int(sc.get("n_ebh_discoveries") or 0)
+
+    by_reg: dict[str, list[dict[str, Any]]] = {r: [] for r in REGIONS_ORDER}
+    for c in cards:
+        rk = str(c.get("region") or "")
+        if rk in by_reg:
+            by_reg[rk].append(c)
+
+    rows: list[dict[str, Any]] = []
+    for reg in REGIONS_ORDER:
+        rcards = by_reg.get(reg) or []
+        if not rcards:
+            continue
+        if live_leaders:
+            chosen = [c for c in rcards if str(c.get("strategy")) in live_leaders or c.get("strategy") == META_HEDGE_ID]
+        else:
+            ranked = sorted(
+                rcards,
+                key=lambda c: (
+                    1 if c.get("strategy") == META_HEDGE_ID else 0,
+                    float(c.get("rehearsal_gain") if c.get("rehearsal_gain") is not None else -9.0),
+                ),
+                reverse=True,
+            )
+            chosen = ranked[:5]
+        if not chosen:
+            chosen = rcards[:5]
+        mean_p = float(np.mean([float(c["p"]) for c in chosen]))
+        usual_p = float(np.mean([float(c["climatology_p"]) for c in chosen]))
+        up_share = float(np.mean([1.0 if float(c["p"]) > float(c["climatology_p"]) else 0.0 for c in chosen]))
+        top_contribs = [
+            {
+                "strategy": c.get("strategy"),
+                "label": c.get("label"),
+                "p": round(float(c["p"]), 4),
+                "delta_p": round(float(c.get("delta_p") or 0.0), 4),
+            }
+            for c in chosen[:3]
+        ]
+        rows.append(
+            {
+                "region": reg,
+                "place": REGION_LABELS.get(reg, reg),
+                "mean_p": round(mean_p, 4),
+                "usual_p": round(usual_p, 4),
+                "delta_p": round(mean_p - usual_p, 4),
+                "agreement_up_share": round(up_share, 3),
+                "n_contributors": len(chosen),
+                "top_contributors": top_contribs,
+            }
+        )
+
+    return {
+        "issue_day": latest.get("issue_day"),
+        "mode": mode,
+        "n_live_leaders": len(live_leaders),
+        "n_ebh_discoveries": n_ebh,
+        "regions": rows,
+    }
+
+
 def ai_lab_report(root: Path | None = None) -> dict[str, Any]:
     """Snapshot of the AI Self-Learning Lab state for CLI & UI."""
     from eqpred.eval.strategy_cards import load_strategy_cards_score
+    from eqpred.ops.health import collect_ops_health
 
     reg = load_registry(root)
     sc = load_strategy_cards_score(root) or {}
@@ -1279,7 +1416,10 @@ def ai_lab_report(root: Path | None = None) -> dict[str, Any]:
         "registry": reg,
         "latest_cycle": cyc,
         "digest": dig,
+        "consensus": build_consensus_card(root),
+        "ops_health": collect_ops_health(root),
         "top_e_values": (sc.get("top_e_values") or [])[:15],
+        "n_ebh_discoveries": int(sc.get("n_ebh_discoveries") or 0),
         "colab_bundle": {
             "dir": str(bdir),
             "notebook_ready": nb_path.exists(),

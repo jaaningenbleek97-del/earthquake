@@ -185,8 +185,10 @@ def run_evolve_gpu(bundle: Path, *, generations: int = 8, pop: int = 48, n_surro
             xb = np.asarray(sigs[f"{b}__{reg}"], dtype=float)
             oka = pre & np.isfinite(xa)
             okb = pre & np.isfinite(xb)
-            za = (xa - np.mean(xa[oka])) / max(float(np.std(xa[oka])), 1e-6) if oka.sum() >= 30 else np.zeros(n)
-            zb = (xb - np.mean(xb[okb])) / max(float(np.std(xb[okb])), 1e-6) if okb.sum() >= 30 else np.zeros(n)
+            mua, sda = (float(np.mean(xa[oka])), max(float(np.std(xa[oka])), 1e-6)) if oka.sum() >= 30 else (0.0, 1.0)
+            mub, sdb = (float(np.mean(xb[okb])), max(float(np.std(xb[okb])), 1e-6)) if okb.sum() >= 30 else (0.0, 1.0)
+            za = np.where(np.isfinite(xa), np.clip((xa - mua) / sda, -8.0, 8.0), 0.0) if oka.sum() >= 30 else np.zeros(n)
+            zb = np.where(np.isfinite(xb), np.clip((xb - mub) / sdb, -8.0, 8.0), 0.0) if okb.sum() >= 30 else np.zeros(n)
             if op == "add":
                 comb = za + zb
             elif op == "sub":
@@ -194,7 +196,8 @@ def run_evolve_gpu(bundle: Path, *, generations: int = 8, pop: int = 48, n_surro
             elif op == "mul":
                 comb = za * zb
             else:
-                cut_r = float(np.quantile(zb[fit], 0.7)) if fit.sum() >= 30 else 0.5
+                z_fit = zb[fit & np.isfinite(zb)]
+                cut_r = float(np.nanquantile(z_fit, 0.7)) if z_fit.size >= 30 else 0.5
                 comb = np.where(zb >= cut_r, za, 0.0)
             arr = pd.Series(comb).rolling(w, min_periods=max(1, w // 2)).mean().to_numpy(dtype=np.float32)
             winner_arrays[f"{sid}__{reg}"] = arr

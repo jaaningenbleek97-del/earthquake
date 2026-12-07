@@ -304,6 +304,9 @@ def main(argv: list[str] | None = None) -> int:
     imp_c = sub.add_parser("import-colab-lab", help="Import & validate Colab GPU AI Lab outputs")
     imp_c.add_argument("--bundle", default=None)
 
+    ntf = sub.add_parser("notify", help="Build digest summary & send configured Discord/Telegram/Email alerts")
+    ntf.add_argument("--reason", default="manual")
+
     sub.add_parser(
         "separate-scores",
         help="Score each saved strategy on its own place and window length; no issued p",
@@ -1285,6 +1288,13 @@ def main(argv: list[str] | None = None) -> int:
         from eqpred.eval.ai_lab import import_colab_lab
 
         res = import_colab_lab(bundle_dir=args.bundle)
+        print(json.dumps(res, indent=2))
+        return 0
+
+    if args.cmd == "notify":
+        from eqpred.ops.notify import send_digest
+
+        res = send_digest(reason=args.reason)
         print(json.dumps(res, indent=2))
         return 0
 

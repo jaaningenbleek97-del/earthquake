@@ -26,4 +26,5 @@ function Invoke-Step([string]$Name, [string[]]$Arguments) {
 if ((Invoke-Step "ai-evolve" @("ai-evolve", "--generations", "4", "--population", "24", "--max-graduate", "3", "--surrogates", "150")) -ne 0) { exit 1 }
 if ((Invoke-Step "export-colab-lab" @("export-colab-lab")) -ne 0) { exit 1 }
 if ((Invoke-Step "score" @("score")) -ne 0) { exit 1 }
+Invoke-Step "notify" @("notify", "--reason", "ai-evolve-weekly") | Out-Null
 exit 0

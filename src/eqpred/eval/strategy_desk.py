@@ -704,8 +704,9 @@ def score_strategy(
         }
         cards.append(card)
         bundle.append({"model": card["model"], "c": card["c"], "y": card["y"], "val": val})
-    chosen_shrink = float(shrink) if shrink is not None else _best_factor("shrink", bundle)
-    chosen_odds = float(odds) if odds is not None else _best_factor("odds", bundle)
+    is_signal_or_ai = kind in SIGNAL_STRATEGY_IDS or kind == "ai_meta_hedge" or kind.startswith("ai_")
+    chosen_shrink = float(shrink) if shrink is not None else (1.0 if is_signal_or_ai else _best_factor("shrink", bundle))
+    chosen_odds = float(odds) if odds is not None else (1.0 if is_signal_or_ai else _best_factor("odds", bundle))
     peers = {card["region"]: card["model"] for card in cards}
     month = None
     year_index = None
