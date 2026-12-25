@@ -23,15 +23,15 @@
   "source_head": "cdc2844",
   "note": "read-only; writes only into ./site/",
   "series_days_kept": 180,
-  "ledger_total": 11522,
+  "ledger_total": 11530,
   "day_count": 14,
   "day_window": 14,
-  "distinct_issue_days_total": 2861,
-  "built": "2026-12-22T16:59:49Z",
+  "distinct_issue_days_total": 2863,
+  "built": "2026-12-25T17:24:31Z",
   "static_assets": {
     "index.html": "b8881e4dfae11c6909ed1e52b7232b3503f86c398132aa1ab10726c1a72db8cf",
     "style.css": "bd1cba594ca638f653c15f9f8f1fbb4414e07b9d29be25c868bd37f9ba9bf8a1",
     "app.js": "a1fb62c327603aab3c210c162400c7545d3063f95451a5b5375ca8f9aeeb311c",
-    "data.js": "d62a09d80ffcb8bce15e9bab06ffd6d474da104369dd644e5669efcc029d7964"
+    "data.js": "0e93d4314e676947a269912a62eb0b5d5cc01f432224c79fa8a5cb994e0e28c2"
   }
 }
